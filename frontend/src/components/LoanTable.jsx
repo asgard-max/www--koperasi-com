@@ -34,7 +34,7 @@ export const loanFooter = (rows) => [{
   cells: ["pokok", "total_utang", "adm", "tabungan", "cair", "paid_total", "sisa"].reduce((a, k) => ({ ...a, [k]: rows.reduce((s, r) => s + (r[k] || 0), 0) }), {}),
 }];
 
-const DetailDialog = ({ loan, onClose, onReceipt }) => (
+export const DetailDialog = ({ loan, onClose, onReceipt }) => (
   <Dialog open={!!loan} onOpenChange={(o) => !o && onClose()}>
     <DialogContent className="bg-white max-w-3xl max-h-[90vh] overflow-y-auto" data-testid="loan-detail-dialog">
       <DialogHeader><DialogTitle className="font-heading">Detail {KIND_LABEL[loan?.kind]} — {loan?.nasabah_name}</DialogTitle></DialogHeader>
@@ -67,7 +67,7 @@ const DetailDialog = ({ loan, onClose, onReceipt }) => (
   </Dialog>
 );
 
-const PayoffDialog = ({ loan, onClose, onDone }) => {
+export const PayoffDialog = ({ loan, onClose, onDone }) => {
   const [denda, setDenda] = useState(loan?.state?.denda_saran || 0);
   const [busy, setBusy] = useState(false);
   if (!loan) return null;

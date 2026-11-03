@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
-import { CheckCircle2, Receipt as ReceiptIcon } from "lucide-react";
+import { CheckCircle2, Receipt as ReceiptIcon, History, Zap } from "lucide-react";
+import { DetailDialog, PayoffDialog } from "../components/LoanTable";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "../components/ui/dialog";
@@ -53,8 +54,12 @@ export default function Pembayaran() {
   const [rows, setRows] = useState([]);
   const [q, setQ] = useState("");
   const [pay, setPay] = useState(null);
+  const [payoff, setPayoff] = useState(null);
+  const [detail, setDetail] = useState(null);
   const [receipt, setReceipt] = useState(null);
-  const load = useCallback(() => api.get("/billing", { params: { on, petugas_id: pid || undefined } }).then((r) => setRows(r.data)), [on, pid]);
+  const [mode, setMode] = useState(isRoot ? "all" : "due");
+  const load = useCallback(() => api.get("/billing", { params: { on, petugas_id: pid || undefined, mode: mode === "all" ? "all" : undefined } }).then((r) => setRows(r.data)), [on, pid, mode]);
+  const openDetail = async (r) => setDetail((await api.get(`/loans/${r.id}`)).data);
   useEffect(() => {
     load();
   }, [load]);
@@ -74,15 +79,21 @@ export default function Pembayaran() {
     { key: "late", label: "Telat", right: true, text: (r) => `${r.state.days_late} hari`, render: (r) => `${r.state.days_late} hr` },
     { key: "sisa", label: "Sisa Utang", money: true },
     { key: "bayar", label: "Dibayar", money: true, text: (r) => rp(r.payment?.amount || 0), render: (r) => (r.payment ? rp(r.payment.amount) : "-") },
-    { key: "st", label: "Status", text: (r) => (r.paid_today ? "Sudah bayar" : "Belum bayar"), render: (r) => (r.paid_today ? <span className="inline-flex items-center gap-1 text-emerald-700 font-semibold text-xs"><CheckCircle2 className="h-4 w-4" />{r.status === "lunas" ? "Lunas" : "Sudah bayar"}</span> : <StatusBadge s={r.state.status_bayar} />) },
+    { key: "st", label: "Status", text: (r) => (r.status === "lunas" ? "Lunas" : r.paid_today ? "Sudah bayar" : "Belum bayar"), render: (r) => (r.status === "lunas" ? <StatusBadge s="lunas" /> : r.paid_today ? <span className="inline-flex items-center gap-1 text-emerald-700 font-semibold text-xs"><CheckCircle2 className="h-4 w-4" />Sudah bayar</span> : <StatusBadge s={r.state.status_bayar} />) },
     { key: "aksi", label: "Aksi", noExport: true, render: (r, i) => (
       <div className="flex gap-1">
-        <Button size="sm" disabled={r.paid_today || !isToday} onClick={() => setPay(r)} className="bg-emerald-700 hover:bg-emerald-800 h-8" data-testid={`pay-btn-${i}`}>{r.paid_today ? "Selesai" : "Bayar"}</Button>
+        {isRoot ? (
+          <Button size="sm" disabled={r.status !== "aktif"} onClick={() => setPay(r)} className="bg-emerald-700 hover:bg-emerald-800 h-8" data-testid={`pay-btn-${i}`}>{r.status !== "aktif" ? "Lunas" : r.paid_today ? "Bayar Lagi" : "Bayar"}</Button>
+        ) : (
+          <Button size="sm" disabled={r.paid_today || !isToday} onClick={() => setPay(r)} className="bg-emerald-700 hover:bg-emerald-800 h-8" data-testid={`pay-btn-${i}`}>{r.paid_today ? "Selesai" : "Bayar"}</Button>
+        )}
+        {isRoot && r.status === "aktif" && <Button size="sm" variant="ghost" title="Pelunasan Cepat" onClick={() => setPayoff(r)} data-testid={`pay-payoff-btn-${i}`}><Zap className="h-4 w-4 text-amber-600" /></Button>}
+        <Button size="sm" variant="ghost" title="Riwayat" onClick={() => openDetail(r)} data-testid={`pay-history-btn-${i}`}><History className="h-4 w-4" /></Button>
         {r.payment && <Button size="sm" variant="ghost" onClick={() => setReceipt(paymentReceipt(r.payment))} data-testid={`pay-receipt-btn-${i}`}><ReceiptIcon className="h-4 w-4" /></Button>}
       </div>
     ) },
   ];
-  const unpaid = shown.filter((r) => !r.paid_today);
+  const unpaid = shown.filter((r) => !r.paid_today && r.status === "aktif");
   const footer = [
     { label: `Belum bayar: ${unpaid.length}`, cells: { angsuran: unpaid.reduce((s, r) => s + r.angsuran, 0), tunggakan: unpaid.reduce((s, r) => s + r.state.tunggakan, 0) }, money: true },
     { label: `Sudah bayar: ${shown.length - unpaid.length}`, cells: { bayar: shown.reduce((s, r) => s + (r.payment?.amount || 0), 0) }, money: true },
@@ -90,18 +101,23 @@ export default function Pembayaran() {
 
   return (
     <div>
-      <PageHeader title="Pembayaran" subtitle={isRoot ? "Tagihan jatuh tempo seluruh petugas. Yang sudah dibayar otomatis pindah ke bawah." : "Tagihan jatuh tempo nasabah di wilayah kerja Anda. Yang sudah dibayar otomatis pindah ke bawah."}
+      <PageHeader title="Pembayaran" subtitle={isRoot ? "Akses penuh Admin Utama: seluruh nasabah semua petugas, bayar kapan saja. Yang sudah dibayar otomatis pindah ke bawah." : "Tagihan jatuh tempo nasabah di wilayah kerja Anda. Yang sudah dibayar otomatis pindah ke bawah."}
         actions={<ExportBar title={`Tagihan Jatuh Tempo ${on}`} columns={columns} rows={shown} footer={footer} testid="billing-export" />} />
       <div className="flex flex-wrap items-end gap-3 mb-4">
         <Field label="Tanggal"><Input type="date" value={on} onChange={(e) => setOn(e.target.value)} className="w-44 bg-white" data-testid="billing-date-input" /></Field>
         {isRoot && (
+          <Field label="Tampilkan"><NSelect value={mode} onChange={setMode} testid="billing-mode-filter" className="w-56"><option value="all">Semua nasabah (tanpa batas)</option><option value="due">Jatuh tempo tanggal ini</option></NSelect></Field>
+        )}
+        {isRoot && (
           <Field label="Petugas"><NSelect value={pid} onChange={setPid} testid="billing-petugas-filter" className="w-56"><option value="">Semua petugas</option>{users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</NSelect></Field>
         )}
         <Field label="Cari nasabah"><Input value={q} onChange={(e) => setQ(e.target.value)} className="w-56 bg-white" data-testid="billing-search-input" /></Field>
-        {!isToday && <span className="text-xs text-amber-700 pb-2">Mode lihat saja — pembayaran hanya untuk tanggal hari ini.</span>}
+        {!isToday && !isRoot && <span className="text-xs text-amber-700 pb-2">Mode lihat saja — pembayaran hanya untuk tanggal hari ini.</span>}
       </div>
       <DataTable testid="billing-table" columns={columns} rows={shown} footer={footer} empty="Tidak ada tagihan jatuh tempo pada tanggal ini" rowClass={(r) => (r.paid_today ? "bg-slate-50 opacity-60" : "")} />
       {pay && <PayDialog row={pay} onClose={() => setPay(null)} onDone={(p) => { setPay(null); setReceipt(paymentReceipt(p)); load(); }} />}
+      {payoff && <PayoffDialog loan={payoff} onClose={() => setPayoff(null)} onDone={(p) => { setPayoff(null); setReceipt(paymentReceipt(p)); load(); }} />}
+      <DetailDialog loan={detail} onClose={() => setDetail(null)} onReceipt={setReceipt} />
       <ReceiptDialog receipt={receipt} onClose={() => setReceipt(null)} />
     </div>
   );
