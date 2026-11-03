@@ -3,7 +3,7 @@ import { toast } from "sonner";
 import { Eye, Zap, ArrowUpCircle, Trash2, Receipt as ReceiptIcon } from "lucide-react";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "./ui/dialog";
-import { DataTable, ColorBadge, StatusBadge, MoneyInput, Field } from "./common";
+import { DataTable, ColorBadge, StatusBadge, MoneyInput, Field, ExportBar } from "./common";
 import LoanForm from "./LoanForm";
 import ReceiptDialog from "./ReceiptDialog";
 import { api, errMsg, rp, fmtDate, FREQ_LABEL, KIND_LABEL } from "../lib/api";
@@ -34,6 +34,20 @@ export const loanFooter = (rows) => [{
   cells: ["pokok", "total_utang", "adm", "tabungan", "cair", "paid_total", "sisa"].reduce((a, k) => ({ ...a, [k]: rows.reduce((s, r) => s + (r[k] || 0), 0) }), {}),
 }];
 
+const schedCols = [
+  { key: "no", label: "Ke" }, { key: "due", label: "Jatuh Tempo", date: true, text: (r) => fmtDate(r.due) }, { key: "amount", label: "Angsuran", money: true },
+  { key: "status", label: "Status", text: (r) => (r.status === "lunas" ? "Lunas" : r.status === "sebagian" ? "Sebagian" : "Belum"), render: (r) => <span className={r.status === "lunas" ? "text-emerald-700 font-semibold" : r.status === "sebagian" ? "text-amber-600" : "text-slate-400"}>{r.status === "lunas" ? "Lunas" : r.status === "sebagian" ? "Sebagian" : "Belum"}</span> },
+];
+const payCols = (onReceipt) => [
+  { key: "_no", label: "No" },
+  { key: "date", label: "Tanggal", text: (r) => `${fmtDate(r.date)} ${r.time}`, render: (r) => `${fmtDate(r.date)} ${r.time}` }, { key: "receipt_no", label: "No Kwitansi" },
+  { key: "kind", label: "Jenis", text: (r) => (r.kind === "pelunasan_cepat" ? "Pelunasan Cepat" : "Angsuran"), render: (r) => (r.kind === "pelunasan_cepat" ? "Pelunasan Cepat" : "Angsuran") },
+  { key: "amount", label: "Bayar", money: true }, { key: "denda", label: "Denda", money: true }, { key: "sisa_after", label: "Sisa", money: true },
+  { key: "petugas_name", label: "Petugas" },
+  { key: "x", label: "", noExport: true, render: (r) => <Button size="sm" variant="ghost" onClick={() => onReceipt(paymentReceipt(r))} data-testid={`payment-receipt-${r.id}`}><ReceiptIcon className="h-4 w-4" /></Button> },
+];
+const loanInfo = (l) => `${l.nasabah_name} · ${KIND_LABEL[l.kind]} ${FREQ_LABEL[l.frequency]} · Tgl ${fmtDate(l.date)} · Petugas ${l.petugas_name} · Pokok ${rp(l.pokok)} · Bunga ${l.bunga_pct}% · Total ${rp(l.total_utang)} · Angsuran ${rp(l.angsuran)} x${l.tenor} · Adm ${rp(l.adm)} · Tabungan ${rp(l.tabungan)} · Dicairkan ${rp(l.cair)} · Terbayar ${rp(l.paid_total)} · Sisa ${rp(l.sisa)}`;
+
 export const DetailDialog = ({ loan, onClose, onReceipt }) => (
   <Dialog open={!!loan} onOpenChange={(o) => !o && onClose()}>
     <DialogContent className="bg-white max-w-3xl max-h-[90vh] overflow-y-auto" data-testid="loan-detail-dialog">
@@ -46,20 +60,18 @@ export const DetailDialog = ({ loan, onClose, onReceipt }) => (
             ))}
           </div>
           <div>
-            <div className="text-xs font-bold uppercase text-slate-500 mb-2">Jadwal Angsuran</div>
-            <DataTable testid="schedule-table" rows={loan.schedule} columns={[
-              { key: "no", label: "Ke" }, { key: "due", label: "Jatuh Tempo", date: true }, { key: "amount", label: "Angsuran", money: true },
-              { key: "status", label: "Status", render: (r) => <span className={r.status === "lunas" ? "text-emerald-700 font-semibold" : r.status === "sebagian" ? "text-amber-600" : "text-slate-400"}>{r.status === "lunas" ? "Lunas" : r.status === "sebagian" ? "Sebagian" : "Belum"}</span> },
-            ]} />
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+              <div className="text-xs font-bold uppercase text-slate-500">Jadwal Angsuran</div>
+              <ExportBar title={`Jadwal Angsuran ${loan.nasabah_name}`} subtitle={loanInfo(loan)} columns={schedCols} rows={loan.schedule} footer={[{ label: "Total", cells: { amount: loan.total_utang } }]} testid="schedule-export" />
+            </div>
+            <DataTable testid="schedule-table" rows={loan.schedule} columns={schedCols} footer={[{ label: "Total", cells: { amount: loan.total_utang } }]} />
           </div>
           <div>
-            <div className="text-xs font-bold uppercase text-slate-500 mb-2">Riwayat Pembayaran</div>
-            <DataTable testid="loan-payments-table" rows={loan.payments} columns={[
-              { key: "date", label: "Tanggal", render: (r) => `${fmtDate(r.date)} ${r.time}` }, { key: "receipt_no", label: "No Kwitansi" },
-              { key: "amount", label: "Bayar", money: true }, { key: "denda", label: "Denda", money: true }, { key: "sisa_after", label: "Sisa", money: true },
-              { key: "petugas_name", label: "Petugas" },
-              { key: "x", label: "", render: (r) => <Button size="sm" variant="ghost" onClick={() => onReceipt(paymentReceipt(r))} data-testid={`payment-receipt-${r.id}`}><ReceiptIcon className="h-4 w-4" /></Button> },
-            ]} />
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+              <div className="text-xs font-bold uppercase text-slate-500">Riwayat Pembayaran</div>
+              <ExportBar title={`Riwayat Pembayaran ${loan.nasabah_name}`} subtitle={loanInfo(loan)} columns={payCols(onReceipt)} rows={loan.payments} footer={[{ label: "Total", cells: { amount: loan.payments.reduce((s, p) => s + p.amount, 0), denda: loan.payments.reduce((s, p) => s + p.denda, 0), sisa_after: loan.sisa } }]} testid="payments-export" />
+            </div>
+            <DataTable testid="loan-payments-table" rows={loan.payments} columns={payCols(onReceipt)} footer={[{ label: "Total", cells: { amount: loan.payments.reduce((s, p) => s + p.amount, 0), denda: loan.payments.reduce((s, p) => s + p.denda, 0), sisa_after: loan.sisa } }]} />
           </div>
         </div>
       )}

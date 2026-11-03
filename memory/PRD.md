@@ -32,6 +32,10 @@ Admin Utama (all access, all petugas), Admin / Petugas (menus assigned, see own/
 - Ledger type filter PROFIT (adm + bunga_part + denda)
 - Tested iteration_3: 41/41 backend, frontend 100%; minor follow-ups fixed
 
+## Iteration 4 (2026-11-03)
+- Wilayah filter options auto-refresh (useWilayah hook, every 20s + on focus) in Storting, Laporan Keuangan, Laporan Petugas; Storting wilayah from Modal Staff entries, per-wilayah totals
+- Loan detail dialog: Excel/PDF/Word export for jadwal angsuran & riwayat pembayaran (with loan summary header)
+
 ## Backlog
 - P1: Cashbond-funded disbursement accounting option (currently reduces kas at disbursement; setoran is info-only)
 - P1: Dashboard card dialog date filter (currently current month)

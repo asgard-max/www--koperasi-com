@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { Input } from "../components/ui/input";
 import { PageHeader, DataTable, DateRange, Field, NSelect, ExportBar, Panel, Stat } from "../components/common";
 import { api, errMsg, rp, monthStartStr, todayStr, ROLE_LABEL } from "../lib/api";
+import useWilayah from "../lib/useWilayah";
 import { ledgerColumns, ledgerFooter } from "../lib/ledger";
 
 export default function LaporanPetugas() {
@@ -10,11 +11,8 @@ export default function LaporanPetugas() {
   const [pid, setPid] = useState("");
   const [q, setQ] = useState("");
   const [wil, setWil] = useState("");
-  const [wilList, setWilList] = useState([]);
+  const wilList = useWilayah();
   const [d, setD] = useState({ summary: [], detail: null });
-  useEffect(() => {
-    api.get("/wilayah").then((r) => setWilList(r.data));
-  }, []);
   useEffect(() => {
     api.get("/reports/petugas", { params: { start: range[0], end: range[1], petugas_id: pid || undefined, wilayah: wil || undefined } })
       .then((r) => setD(r.data)).catch((e) => toast.error(errMsg(e)));

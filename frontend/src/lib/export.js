@@ -46,9 +46,10 @@ export async function exportReport(fmt, { title, subtitle = "", koperasi = "", .
     doc.setFontSize(10);
     doc.text(title, 14, 19);
     doc.setFontSize(8);
-    doc.text(subtitle, 14, 24);
+    const sub = doc.splitTextToSize(subtitle, 268);
+    doc.text(sub, 14, 24);
     autoTable(doc, {
-      head: [head], body, foot: foot.length ? foot : undefined, startY: 28,
+      head: [head], body, foot: foot.length ? foot : undefined, startY: 26 + sub.length * 3.5,
       styles: { fontSize: 7, cellPadding: 1.5 }, headStyles: { fillColor: [6, 78, 59] },
       footStyles: { fillColor: [241, 245, 249], textColor: [15, 23, 42], fontStyle: "bold" },
     });

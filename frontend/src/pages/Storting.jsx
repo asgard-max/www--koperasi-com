@@ -2,13 +2,15 @@ import React, { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { PageHeader, DataTable, DateRange, Field, NSelect, ExportBar } from "../components/common";
 import { api, errMsg, monthStartStr, todayStr } from "../lib/api";
+import useWilayah from "../lib/useWilayah";
 
 export default function Storting() {
   const [range, setRange] = useState([monthStartStr(), todayStr()]);
   const [pid, setPid] = useState("");
   const [wil, setWil] = useState("");
   const [users, setUsers] = useState([]);
-  const [d, setD] = useState({ rows: [], wilayah_list: [] });
+  const [d, setD] = useState({ rows: [] });
+  const wilList = useWilayah();
   useEffect(() => {
     api.get("/users/lite").then((r) => setUsers(r.data));
   }, []);
@@ -41,7 +43,7 @@ export default function Storting() {
       <div className="flex flex-wrap items-end gap-3 mb-4">
         <DateRange start={range[0]} end={range[1]} onChange={(a, b) => setRange([a, b])} testid="storting-range" />
         <Field label="Petugas"><NSelect value={pid} onChange={setPid} testid="storting-petugas-filter" className="w-52"><option value="">Semua</option>{users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</NSelect></Field>
-        <Field label="Wilayah"><NSelect value={wil} onChange={setWil} testid="storting-wilayah-filter" className="w-44"><option value="">Semua</option>{d.wilayah_list.map((w) => <option key={w} value={w}>{w}</option>)}</NSelect></Field>
+        <Field label="Wilayah"><NSelect value={wil} onChange={setWil} testid="storting-wilayah-filter" className="w-44"><option value="">Semua</option>{wilList.map((w) => <option key={w} value={w}>{w}</option>)}</NSelect></Field>
       </div>
       <DataTable testid="storting-table" columns={columns} rows={d.rows} footer={footer} />
     </div>

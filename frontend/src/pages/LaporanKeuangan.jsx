@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { Input } from "../components/ui/input";
 import { PageHeader, DataTable, DateRange, Field, NSelect, ExportBar, Stat } from "../components/common";
 import { api, errMsg, rp, monthStartStr, todayStr } from "../lib/api";
+import useWilayah from "../lib/useWilayah";
 import { ledgerColumns, ledgerFooter } from "../lib/ledger";
 
 const TYPES = {
@@ -21,12 +22,11 @@ export default function LaporanKeuangan() {
   const [pid, setPid] = useState("");
   const [q, setQ] = useState("");
   const [wil, setWil] = useState("");
-  const [wilList, setWilList] = useState([]);
+  const wilList = useWilayah();
   const [users, setUsers] = useState([]);
   const [d, setD] = useState({ rows: [], saldo_awal: 0, total_masuk: 0, total_keluar: 0, saldo_akhir: 0 });
   useEffect(() => {
     api.get("/users/lite").then((r) => setUsers(r.data));
-    api.get("/wilayah").then((r) => setWilList(r.data));
   }, []);
   useEffect(() => {
     const t = setTimeout(() => {

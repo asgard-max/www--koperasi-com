@@ -1144,8 +1144,13 @@ async def report_storting(start: str, end: str, petugas_id: Optional[str] = None
     if not is_root(u):
         petugas_id = u["id"]
     users = await find("users", {"ws": u["ws"]}, [("created_at", 1)], {"password_hash": 0, "menus": 0})
-    loans = await find("loans", {"ws": u["ws"]})
-    nas = await find("nasabah", {"ws": u["ws"]}, proj={"petugas_id": 1, "wilayah": 1})
+    modal = await find("staff_modal", {"ws": u["ws"]}, proj={"petugas_id": 1, "wilayah": 1})
+    for us in users:
+        us["wilayahs"] = sorted({m["wilayah"] for m in modal if m["petugas_id"] == us["id"] and m.get("wilayah")} |
+                                ({us["wilayah"]} if us.get("wilayah") else set()))
+    wq = {"wilayah": wilayah} if wilayah else {}
+    loans = await find("loans", {"ws": u["ws"], **wq})
+    nas = await find("nasabah", {"ws": u["ws"], **wq}, proj={"petugas_id": 1, "wilayah": 1})
     pays = await find("payments", {"ws": u["ws"], "kind": "angsuran", "date": {"$gte": start, "$lte": end}},
                       proj={"loan_id": 1, "amount": 1})
     loan_pet = {ln["id"]: ln["petugas_id"] for ln in loans}
@@ -1153,7 +1158,7 @@ async def report_storting(start: str, end: str, petugas_id: Optional[str] = None
     for us in users:
         if petugas_id and us["id"] != petugas_id:
             continue
-        if wilayah and (us.get("wilayah") or "") != wilayah:
+        if wilayah and wilayah not in us["wilayahs"] and not any(ln["petugas_id"] == us["id"] for ln in loans):
             continue
         mine = [ln for ln in loans if ln["petugas_id"] == us["id"]]
         act = [ln for ln in mine if ln["status"] == "aktif"]
@@ -1164,12 +1169,12 @@ async def report_storting(start: str, end: str, petugas_id: Optional[str] = None
             target += sum(ln["angsuran"] for x in schedule_dates(ln) if d1 <= x <= d2)
         storting = sum(p["amount"] for p in pays if loan_pet.get(p["loan_id"]) == us["id"])
         rows.append({"tanggal": f"{start} s/d {end}", "petugas_id": us["id"], "petugas_name": us["name"],
-                     "wilayah": us.get("wilayah", ""), "role": us["role"],
+                     "wilayah": wilayah or ", ".join(us["wilayahs"]), "role": us["role"],
                      "total_nasabah": sum(1 for n in nas if n["petugas_id"] == us["id"]),
                      "total_pinjaman": sum(ln["pokok"] for ln in act), "total_sisa": sum(ln["sisa"] for ln in act),
                      "target": target, "storting": storting,
                      "kinerja": round(storting / target * 100, 1) if target else (100.0 if storting else 0.0)})
-    return {"rows": rows, "wilayah_list": sorted({x.get("wilayah") for x in users if x.get("wilayah")})}
+    return {"rows": rows}
 
 
 @api.get("/dashboard")
