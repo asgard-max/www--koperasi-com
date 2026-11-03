@@ -53,7 +53,7 @@ export default function LaporanKeuangan() {
       </div>
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
         <Stat label="Saldo Awal" value={rp(d.saldo_awal)} testid="ledger-saldo-awal" />
-        <Stat label="Total Masuk (termasuk modal)" value={rp(d.total_masuk)} testid="ledger-total-masuk" />
+        <Stat label={type === "profit" ? "Total Profit" : "Total Masuk (termasuk modal)"} value={rp(d.total_masuk)} testid="ledger-total-masuk" />
         <Stat label="Total Uang Keluar" value={rp(d.total_keluar)} testid="ledger-total-keluar" />
         <Stat label="Balance Saldo" value={rp(d.saldo_akhir)} testid="ledger-saldo-akhir" />
       </div>

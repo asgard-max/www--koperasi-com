@@ -25,6 +25,13 @@ Admin Utama (all access, all petugas), Admin / Petugas (menus assigned, see own/
 - Owner cards: Nasabah Pelunasan Cepat, Nasabah Baru Daftar (bulan ini)
 - Tested iteration_2: 31/31 backend, frontend 100%; IDOR follow-ups fixed afterwards
 
+## Iteration 3 (2026-11-03)
+- Dashboard cashbond petugas counts only open periods (resets to 0 after confirm)
+- Multi-wilayah per petugas (from Modal Staff entries); dashboard per-wilayah modal/masuk/keluar/saldo table; scope uses all wilayahs
+- Wilayah filter in Laporan Keuangan & Laporan Petugas (per-wilayah saldo/nasabah); /api/wilayah
+- Ledger type filter PROFIT (adm + bunga_part + denda)
+- Tested iteration_3: 41/41 backend, frontend 100%; minor follow-ups fixed
+
 ## Backlog
 - P1: Cashbond-funded disbursement accounting option (currently reduces kas at disbursement; setoran is info-only)
 - P1: Dashboard card dialog date filter (currently current month)

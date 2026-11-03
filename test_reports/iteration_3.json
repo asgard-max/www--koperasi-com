@@ -1,0 +1,35 @@
+{
+  "summary": "Iteration 3: tested cashbond-petugas dashboard reset after period confirm, multi-wilayah Modal Staff (per-wilayah saldo rows, real-time updates from loans/payments, petugas scope over all wilayahs, primary wilayah not overwritten), GET /api/wilayah, Laporan Keuangan wilayah filter (+petugas combo), Laporan Petugas wilayah filter, and new 'PROFIT' ledger type. All done in throwaway copy workspaces (TESTIT3X, TESTUI3W), both deleted afterwards; main workspace untouched (only read-only login + list workspaces). Backend: 10/10 new tests + 31/31 regression passed. Frontend: dashboard cards & dash-wilayah-table, ledger filters/profit, laporan petugas filter/detail, petugas-role view all verified via Playwright, no page errors.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "PUT /api/staff-modal/{mid}", "issue": "Editing a modal entry's wilayah updates staff_modal but NOT the matching ledger row's 'wilayah' field (ledger update only sets amount/petugas/description). Dashboard wilayah table stays correct (uses staff_modal), but Laporan Keuangan / Laporan Petugas wilayah filter will show that modal under the OLD wilayah. Fix: add \"wilayah\": body.wilayah or p.get('wilayah','') to the ledger $set."},
+      {"endpoint": "GET /api/reports/petugas?wilayah=", "issue": "With wilayah filter, summary 'saldo' (Saldo Modal) and 'total_nasabah' are still the petugas' overall values (e.g. W2 filter shows saldo 6.775.000 & 2 nasabah while W2 saldo is 2.600.000 & 1 nasabah). Only periode_masuk/keluar/transaksi are wilayah-filtered. Consider computing saldo/nasabah per selected wilayah for consistency."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Laporan Keuangan (type=PROFIT)", "issues": ["Stat label 'Total Masuk (termasuk modal)' is misleading in profit mode (could read 'Total Profit')."]},
+      {"screen": "Laporan Keuangan / Laporan Petugas", "issues": ["Date range uses native browser date inputs (not shadcn calendar) - pre-existing, cosmetic."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter3_wilayah_profit_cashbond.py", "/app/backend/tests/ui_seed3.py", "/app/test_reports/pytest/pytest_iter3.xml"],
+  "action_items": [
+    "PUT /api/staff-modal/{mid}: also update ledger row 'wilayah' when wilayah changes",
+    "Optional: make Laporan Petugas summary saldo/total_nasabah respect the wilayah filter",
+    "Optional: relabel 'Total Masuk' stat when PROFIT type selected"
+  ],
+  "critical_code_review_comments": [
+    "server.py is 1340 lines - should be split into routers (auth, loans, payments, reports, workspaces).",
+    "dashboard(): period_detail called per open period (N+1 queries) and full-ledger scans each 15s refresh - fine for now, may slow as ledger grows; consider aggregation pipelines.",
+    "Non-root ledger_scope/scope_q include any record whose wilayah is in the petugas' wilayahs (including other petugas' rows in same wilayah) - by design per request, but means two petugas sharing a wilayah see each other's ledger/dashboard sums."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter3_wilayah_profit_cashbond.py", "/app/backend/tests/ui_seed3.py"],
+  "success_rate": {"backend": "100% (41/41)", "frontend": "100% of tested flows"},
+  "seed_data_creation": "Temporary copy workspaces TESTIT3X (pytest fixture) and TESTUI3W (ui_seed3.py) - both deleted. No data created in main.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: cd /app/backend && REACT_APP_BACKEND_URL=... python -m pytest tests/test_iter3_wilayah_profit_cashbond.py tests/test_isolation.py tests/test_koperasi.py -n 0. UI seed: python tests/ui_seed3.py (TESTUI3W; root test_rootui3@x.com/Test@1234; petugas test_petm@x.com/Pet@1234 with W1+W2 modal, test_petn@x.com W3 with confirmed cashbond); cleanup with 'python tests/ui_seed3.py cleanup'. Main workspace has real customer data (and a pre-existing copy '8888') - do not modify."
+}

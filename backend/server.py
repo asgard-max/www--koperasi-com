@@ -901,7 +901,7 @@ async def edit_modal(mid: str, body: ModalIn, u=Depends(need("modal_staff"))):
     if body.wilayah and not p.get("wilayah"):
         await db.users.update_one({"id": p["id"], "ws": u["ws"]}, {"$set": {"wilayah": body.wilayah}})
     await db.ledger.update_one({"ws": u["ws"], "ref": mid, "type": "modal"}, {"$set": {
-        "amount": round(body.amount), "petugas_id": p["id"], "petugas_name": p["name"],
+        "amount": round(body.amount), "petugas_id": p["id"], "petugas_name": p["name"], "wilayah": body.wilayah or p.get("wilayah", ""),
         "description": f"Modal staff untuk {p['name']} (diedit)" + (f" — wilayah {body.wilayah}" if body.wilayah else "")}})
     return {"ok": True}
 
@@ -1117,6 +1117,13 @@ async def report_petugas(start: str, end: str, petugas_id: Optional[str] = None,
     users = await staff_balances(u["ws"], None if is_root(u) else u["id"])
     if wilayah:
         users = [x for x in users if wilayah in x["wilayahs"]]
+        wb = {r["petugas_id"]: r for r in await wilayah_breakdown(u) if r["wilayah"] == wilayah}
+        nasw = await find("nasabah", {"ws": u["ws"], "wilayah": wilayah}, proj={"petugas_id": 1})
+        for us in users:
+            r = wb.get(us["id"], {})
+            for k in ("modal", "masuk", "keluar", "saldo"):
+                us[k] = r.get(k, 0)
+            us["total_nasabah"] = sum(1 for n in nasw if n["petugas_id"] == us["id"])
     led = await find("ledger", {"ws": u["ws"], "date": {"$gte": start, "$lte": end}, **({"wilayah": wilayah} if wilayah else {})},
                      proj={"petugas_id": 1, "direction": 1, "amount": 1})
     for us in users:
