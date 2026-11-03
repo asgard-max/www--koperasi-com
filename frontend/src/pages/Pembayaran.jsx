@@ -78,7 +78,7 @@ export default function Pembayaran() {
     { key: "tunggakan", label: "Tunggakan", money: true, text: (r) => rp(r.state.tunggakan), render: (r) => <span className={r.state.tunggakan > 0 ? "text-amber-700 font-semibold" : ""}>{rp(r.state.tunggakan)}</span> },
     { key: "late", label: "Telat", right: true, text: (r) => `${r.state.days_late} hari`, render: (r) => `${r.state.days_late} hr` },
     { key: "sisa", label: "Sisa Utang", money: true },
-    { key: "bayar", label: "Dibayar", money: true, text: (r) => rp(r.payment?.amount || 0), render: (r) => (r.payment ? rp(r.payment.amount) : "-") },
+    { key: "bayar", label: "Dibayar", money: true, text: (r) => rp(r.paid_amount ?? r.payment?.amount ?? 0), render: (r) => (r.payment ? rp(r.paid_amount ?? r.payment.amount) : "-") },
     { key: "st", label: "Status", text: (r) => (r.status === "lunas" ? "Lunas" : r.paid_today ? "Sudah bayar" : "Belum bayar"), render: (r) => (r.status === "lunas" ? <StatusBadge s="lunas" /> : r.paid_today ? <span className="inline-flex items-center gap-1 text-emerald-700 font-semibold text-xs"><CheckCircle2 className="h-4 w-4" />Sudah bayar</span> : <StatusBadge s={r.state.status_bayar} />) },
     { key: "aksi", label: "Aksi", noExport: true, render: (r, i) => (
       <div className="flex gap-1">
@@ -96,7 +96,7 @@ export default function Pembayaran() {
   const unpaid = shown.filter((r) => !r.paid_today && r.status === "aktif");
   const footer = [
     { label: `Belum bayar: ${unpaid.length}`, cells: { angsuran: unpaid.reduce((s, r) => s + r.angsuran, 0), tunggakan: unpaid.reduce((s, r) => s + r.state.tunggakan, 0) }, money: true },
-    { label: `Sudah bayar: ${shown.length - unpaid.length}`, cells: { bayar: shown.reduce((s, r) => s + (r.payment?.amount || 0), 0) }, money: true },
+    { label: `Sudah bayar: ${shown.length - unpaid.length}`, cells: { bayar: shown.reduce((s, r) => s + (r.paid_amount ?? r.payment?.amount ?? 0), 0) }, money: true },
   ];
 
   return (

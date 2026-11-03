@@ -19,6 +19,12 @@ Admin Utama (all access, all petugas), Admin / Petugas (menus assigned, see own/
 - Loan scope checks for non-admin-utama; denda validation; storting counts angsuran only
 - Tested E2E by testing agent (iteration_1): backend 20/20, frontend ~95%; follow-up fixes applied
 
+## Iteration 2 (2026-11-03)
+- Admin Utama full access in Pembayaran: mode "Semua nasabah" (no due/status limits), pay anytime/repeat, riwayat & pelunasan cepat buttons, bypass op schedule
+- Per-account isolation for non-root: dashboard, ledger, ADM, owner, storting, laporan petugas, staff balances/modal, login history, savings, payments, nasabah edit/delete, loan create & savings by scope
+- Owner cards: Nasabah Pelunasan Cepat, Nasabah Baru Daftar (bulan ini)
+- Tested iteration_2: 31/31 backend, frontend 100%; IDOR follow-ups fixed afterwards
+
 ## Backlog
 - P1: Cashbond-funded disbursement accounting option (currently reduces kas at disbursement; setoran is info-only)
 - P1: Dashboard card dialog date filter (currently current month)

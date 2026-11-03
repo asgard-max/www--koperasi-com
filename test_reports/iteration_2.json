@@ -1,0 +1,47 @@
+{
+  "summary": "Iteration 2: tested admin-utama unrestricted Pembayaran, per-account data isolation, Owner new cards, plus regression. Backend: new tests/test_isolation.py (11 tests) + existing test_koperasi.py (20 tests) = 31/31 pass. Isolation verified with 2 petugas (A TEST_W1, B TEST_W2, all 10 requested menus): /dashboard (modal 5jt, kas, adm, piutang, staff list = only A), /ledger, /reports/adm, /owner, /reports/storting, /reports/petugas (petugas_id override ignored), /staff-balances, /staff-modal, /login-history, /users/lite, /savings/tx all return only A's data; admin utama sees both. Cross-scope GET/pay/payoff on B's loan by A -> 404. Petugas billing unchanged (only own, only due, mode=all ignored, 2nd same-day pay -> 400 'sudah dikonfirmasi'); petugas still blocked by op schedule (403) while admin utama bypasses it. Admin utama: billing mode=all lists all loans incl. not-due (start today) and lunas at bottom; 2 same-day payments + payment on not-due loan succeed; petugas filter works; due mode still works. Frontend (Playwright, copy workspace TESTUI03): Pembayaran default 'Semua nasabah (tanpa batas)', 3 rows, Bayar -> row moves to bottom with 'Bayar Lagi' enabled, second pay succeeds, Riwayat shows 2 payments, Pelunasan Cepat (sisa Rp 1.200.000) -> Lunas row at bottom, petugas filter B shows only B, 'Jatuh tempo tanggal ini' hides not-due loan. Owner: 8 cards incl owner-card-pelunasan_cepat (1) and owner-card-nasabah_baru (3), clicking filters table + syncs dropdown. Login as petugas A: dashboard cards/staff table/card dialog, Pembayaran (no mode filter), Owner (2 nasabah, PC=1, baru=2), Laporan Keuangan contain no B data. All test data was inside copy workspaces, deleted afterwards.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/loans (nasabah_id)", "issue": "No scope check on existing nasabah: petugas A (menu pinjaman) created a loan (200) for petugas B's nasabah by id. Ledger rows then attributed to B -> B's kas reduced by A's action. Use one('nasabah', {id, ws, **scope_q(u)})."},
+      {"endpoint": "POST /api/savings/deposit, /savings/withdraw", "issue": "savings_move fetches nasabah without scope_q: petugas A deposited (200) into B's nasabah savings. Same for withdraw."},
+      {"endpoint": "PUT/DELETE /api/nasabah/{id}", "issue": "No scope check for non-root (petugas with 'nasabah' menu can edit/reassign/delete any nasabah by id). Not exercised, from code review."},
+      {"endpoint": "GET /api/billing?mode=all", "issue": "'payment' per loan is only the LAST payment of the day (dict overwrite), so 'Dibayar' column shows Rp 240.000 after paying twice (Rp 480.000) and receipt button shows only last one. Consider summing amounts or listing count."},
+      {"endpoint": "GET /api/payments", "issue": "Non-root filter is payments.petugas_id == payer; payments made by admin for A's nasabah are not visible to A (inconsistent with ledger_scope which uses nasabah's petugas)."},
+      {"endpoint": "GET /api/reports/petugas", "issue": "detail uses ledger_report(petugas_id) without ledger_scope, while Laporan Keuangan uses ledger_scope (petugas_id OR input_by_id OR wilayah) - totals may differ between the two reports for same user."},
+      {"endpoint": "POST /api/staff-modal", "issue": "Ledger 'wilayah' uses petugas object fetched BEFORE wilayah update, so modal row gets old wilayah when admin changes wilayah in the same request."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [
+      {"flow": "Pembayaran admin utama repeat payment", "issue": "Dibayar column/receipt shows only last payment of the day after 'Bayar Lagi' (backend returns last payment only).", "affected_selectors": ["[data-testid='billing-table']", "[data-testid^='pay-receipt-btn-']"]}
+    ],
+    "design_issues": [
+      {"screen": "Laporan Keuangan vs Dasbor", "issues": ["'Total Uang Masuk' in Laporan Keuangan includes Modal (Rp 6.275.000) while Dasbor Saldo Kas sub 'Masuk' excludes modal (Rp 1.275.000) - may confuse users; label differently."]},
+      {"screen": "Global", "issues": ["Native input type=date still used (no shadcn Calendar) - carried over from iteration 1."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_isolation.py", "/app/backend/tests/test_koperasi.py", "/app/backend/tests/ui_seed2.py", "/app/test_reports/pytest/pytest_results.xml"],
+  "action_items": [
+    "Add scope_q check when using existing nasabah_id in POST /api/loans and in savings_move (deposit/withdraw); also update_nasabah/delete_nasabah for non-root",
+    "billing mode=all: aggregate same-day payments (sum amount) so 'Dibayar' is correct after Bayar Lagi",
+    "Align /api/payments and /reports/petugas detail scoping with ledger_scope (nasabah's petugas)",
+    "Optional: clarify 'Total Uang Masuk' includes modal in Laporan Keuangan"
+  ],
+  "critical_code_review_comments": [
+    "server.py now 1270 lines - split into routers",
+    "ledger_report q param passed to $regex unescaped (regex injection / errors on special chars) - use re.escape",
+    "Same-day duplicate check for petugas still non-atomic (double-click race)",
+    "dashboard/staff_balances/storting load entire collections per request (no aggregation) - performance risk as data grows",
+    "Wilayah-based ledger_scope means two petugas sharing the same wilayah see each other's data - confirm intended"
+  ],
+  "updated_files": ["/app/backend/tests/test_isolation.py", "/app/backend/tests/ui_seed2.py"],
+  "success_rate": {"backend": "100% (31/31 tests); 2 confirmed IDOR gaps (loan create by nasabah_id, savings) reported as minor", "frontend": "100% of requested flows pass; 1 minor display issue (Dibayar after Bayar Lagi)"},
+  "test_credentials": "Admin utama sarahhafia16@gmail.com / Asgard@2026 works",
+  "seed_data_creation": "None left. Pytest uses temp copy workspace TESTI<hex> (deleted in teardown); UI used copy TESTUI03 (deleted via ui_seed2.py cleanup). NOTE: main workspace currently contains data NOT created by testing agent (created 19:37-20:34 WIB before this run): users SENJU & RIKUDO (petugas), 2 staff_modal (20jt, 15jt), 2 cashbond periods + 4 ledger rows. Left untouched - main is not '1 admin user and no data' as the brief expected; likely the user's/main agent's own entries.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: cd /app/backend && REACT_APP_BACKEND_URL=... python -m pytest tests/test_isolation.py tests/test_koperasi.py -n 0. test_isolation test_06 prints status of cross-scope loan create & savings deposit (currently 200 = IDOR; expect 404/403 after fix -> turn into asserts). UI seed: python tests/ui_seed2.py (creates TESTUI03 with root test_rootui@x.com/Test@1234, petugas test_peta@x.com & test_petb@x.com / Pet@1234), cleanup with 'python tests/ui_seed2.py cleanup'. Server date 2026-11-03 WIB.",
+  "rca of the issue": "IDOR: create_loan uses one('nasabah', {id, ws}) and savings_move likewise, without scope_q(u). Dibayar: billing mode=all builds paid = {loan_id: p} from ts-sorted list, so later payments overwrite earlier ones."
+}

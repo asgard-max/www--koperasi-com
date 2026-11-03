@@ -514,7 +514,7 @@ async def insert_nasabah(u, body: NasabahIn):
 
 @api.put("/nasabah/{nid_}")
 async def update_nasabah(nid_: str, body: NasabahIn, u=Depends(need("nasabah"))):
-    n = await one("nasabah", {"id": nid_, "ws": u["ws"]})
+    n = await one("nasabah", {"id": nid_, "ws": u["ws"], **scope_q(u)})
     if not n:
         raise HTTPException(404, "Nasabah tidak ditemukan")
     p = await resolve_petugas(u, body.petugas_id or n["petugas_id"])
@@ -528,6 +528,8 @@ async def update_nasabah(nid_: str, body: NasabahIn, u=Depends(need("nasabah")))
 
 @api.delete("/nasabah/{nid_}")
 async def delete_nasabah(nid_: str, u=Depends(need("nasabah"))):
+    if not await one("nasabah", {"id": nid_, "ws": u["ws"], **scope_q(u)}):
+        raise HTTPException(404, "Nasabah tidak ditemukan")
     if await db.loans.count_documents({"nasabah_id": nid_, "ws": u["ws"]}):
         raise HTTPException(400, "Nasabah memiliki riwayat pinjaman, tidak dapat dihapus")
     await db.nasabah.delete_one({"id": nid_, "ws": u["ws"]})
@@ -624,7 +626,7 @@ async def create_loan(body: LoanIn, u=Depends(need("pinjaman", "cashbond_nasabah
     if body.kind not in ("pinjaman", "cashbond"):
         raise HTTPException(400, "Jenis tidak valid")
     if body.nasabah_id:
-        nas = await one("nasabah", {"id": body.nasabah_id, "ws": u["ws"]})
+        nas = await one("nasabah", {"id": body.nasabah_id, "ws": u["ws"], **scope_q(u)})
         if not nas:
             raise HTTPException(404, "Nasabah tidak ditemukan")
     elif body.new_nasabah:
@@ -764,7 +766,7 @@ async def list_payments(start: str, end: str, u=Depends(current_user)):
     check_range(start, end)
     q = {"ws": u["ws"], "date": {"$gte": start, "$lte": end}}
     if not is_root(u):
-        q["petugas_id"] = u["id"]
+        q["loan_id"] = {"$in": [x["id"] for x in await find("loans", {"ws": u["ws"], **scope_q(u)}, proj={"id": 1})]}
     return await find("payments", q, [("ts", 1)])
 
 
@@ -778,8 +780,13 @@ async def billing(on: Optional[str] = None, petugas_id: Optional[str] = None, mo
         if petugas_id:
             q["petugas_id"] = petugas_id
         loans = await find("loans", q, [("ts", 1)])
-        paid = {p["loan_id"]: p for p in await find("payments", {"ws": u["ws"], "date": d}, [("ts", 1)])}
-        rows = [{**ln, "state": loan_state(ln, d), "paid_today": bool(paid.get(ln["id"])), "payment": paid.get(ln["id"])}
+        pays_today = await find("payments", {"ws": u["ws"], "date": d}, [("ts", 1)])
+        paid = {p["loan_id"]: p for p in pays_today}
+        paid_sum = {}
+        for p in pays_today:
+            paid_sum[p["loan_id"]] = paid_sum.get(p["loan_id"], 0) + p["amount"]
+        rows = [{**ln, "state": loan_state(ln, d), "paid_today": bool(paid.get(ln["id"])), "payment": paid.get(ln["id"]),
+                 "paid_amount": paid_sum.get(ln["id"], 0)}
                 for ln in loans if ln.get("lunas_via") != "topup"]
         rows.sort(key=lambda r: (r["status"] != "aktif", r["paid_today"], -r["state"]["tunggakan"]))
         return rows
@@ -823,7 +830,7 @@ async def savings_tx(start: str, end: str, nasabah_id: Optional[str] = None, u=D
 
 async def savings_move(u, body: SavingIn, typ):
     await check_op(u)
-    n = await one("nasabah", {"id": body.nasabah_id, "ws": u["ws"]})
+    n = await one("nasabah", {"id": body.nasabah_id, "ws": u["ws"], **scope_q(u)})
     if not n:
         raise HTTPException(404, "Nasabah tidak ditemukan")
     amt = round(body.amount)
@@ -877,7 +884,7 @@ async def add_modal(body: ModalIn, u=Depends(need("modal_staff"))):
     if body.wilayah:
         await db.users.update_one({"id": p["id"], "ws": u["ws"]}, {"$set": {"wilayah": body.wilayah}})
     await post_ledger(u, "modal", "in", doc["amount"], f"Modal staff untuk {p['name']}" + (f" — wilayah {body.wilayah}" if body.wilayah else ""),
-                      None, doc["id"], petugas=p)
+                      None, doc["id"], petugas={**p, "wilayah": body.wilayah or p.get("wilayah", "")})
     return doc
 
 
@@ -1056,7 +1063,7 @@ async def report_petugas(start: str, end: str, petugas_id: Optional[str] = None,
         us["periode_masuk"] = sum(x["amount"] for x in mine if x["direction"] == "in")
         us["periode_keluar"] = sum(x["amount"] for x in mine if x["direction"] == "out")
         us["periode_transaksi"] = len(mine)
-    detail = await ledger_report(u["ws"], start, end, None, petugas_id) if petugas_id else None
+    detail = await ledger_report(u["ws"], start, end, None, petugas_id if is_root(u) else None, None, ledger_scope(u)) if petugas_id else None
     return {"summary": users, "detail": detail}
 
 
