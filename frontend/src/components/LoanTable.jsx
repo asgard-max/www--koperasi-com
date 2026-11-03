@@ -1,0 +1,157 @@
+import React, { useState } from "react";
+import { toast } from "sonner";
+import { Eye, Zap, ArrowUpCircle, Trash2, Receipt as ReceiptIcon } from "lucide-react";
+import { Button } from "./ui/button";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "./ui/dialog";
+import { DataTable, ColorBadge, StatusBadge, MoneyInput, Field } from "./common";
+import LoanForm from "./LoanForm";
+import ReceiptDialog from "./ReceiptDialog";
+import { api, errMsg, rp, fmtDate, FREQ_LABEL, KIND_LABEL } from "../lib/api";
+import { paymentReceipt } from "../lib/receipt";
+import { useAuth } from "../context/AuthContext";
+
+export const loanColumns = [
+  { key: "_no", label: "No" },
+  { key: "date", label: "Tanggal", date: true, text: (r) => `${fmtDate(r.date)} ${r.time}` , render: (r) => <span className="whitespace-nowrap">{fmtDate(r.date)} <span className="text-slate-400">{r.time}</span></span> },
+  { key: "nasabah_name", label: "Nasabah", cls: "font-semibold" },
+  { key: "kind", label: "Jenis", text: (r) => KIND_LABEL[r.kind], render: (r) => KIND_LABEL[r.kind] },
+  { key: "color", label: "Warna", render: (r) => <ColorBadge v={r.color} /> },
+  { key: "petugas_name", label: "Petugas" },
+  { key: "pokok", label: "Pokok", money: true },
+  { key: "bunga_pct", label: "Bunga", right: true, text: (r) => `${r.bunga_pct}%`, render: (r) => `${r.bunga_pct}%` },
+  { key: "total_utang", label: "Total Utang", money: true },
+  { key: "angsuran", label: "Angsuran", right: true, text: (r) => `${rp(r.angsuran)} x${r.tenor} ${FREQ_LABEL[r.frequency]}`, render: (r) => <span>{rp(r.angsuran)}<span className="block text-[10px] text-slate-400">x{r.tenor} {FREQ_LABEL[r.frequency]}</span></span> },
+  { key: "adm", label: "Biaya Adm", money: true },
+  { key: "tabungan", label: "Tabungan", money: true },
+  { key: "cair", label: "Dicairkan", money: true },
+  { key: "paid_total", label: "Terbayar", money: true },
+  { key: "sisa", label: "Sisa Utang", money: true, cls: "font-bold" },
+  { key: "status", label: "Status", text: (r) => r.status === "lunas" ? "Lunas" : r.state?.status_bayar, render: (r) => <StatusBadge s={r.status === "lunas" ? "lunas" : r.state?.status_bayar} /> },
+];
+
+export const loanFooter = (rows) => [{
+  label: `Total (${rows.length})`,
+  cells: ["pokok", "total_utang", "adm", "tabungan", "cair", "paid_total", "sisa"].reduce((a, k) => ({ ...a, [k]: rows.reduce((s, r) => s + (r[k] || 0), 0) }), {}),
+}];
+
+const DetailDialog = ({ loan, onClose, onReceipt }) => (
+  <Dialog open={!!loan} onOpenChange={(o) => !o && onClose()}>
+    <DialogContent className="bg-white max-w-3xl max-h-[90vh] overflow-y-auto" data-testid="loan-detail-dialog">
+      <DialogHeader><DialogTitle className="font-heading">Detail {KIND_LABEL[loan?.kind]} — {loan?.nasabah_name}</DialogTitle></DialogHeader>
+      {loan && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-sm">
+            {[["Pokok", rp(loan.pokok)], ["Total Utang", rp(loan.total_utang)], ["Terbayar", rp(loan.paid_total)], ["Sisa", rp(loan.sisa)], ["Biaya Adm", rp(loan.adm)], ["Tabungan", rp(loan.tabungan)], ["Dicairkan", rp(loan.cair)], ["Denda/hari", rp(loan.denda_per_hari)]].map(([k, v]) => (
+              <div key={k} className="rounded border border-slate-200 p-2"><div className="text-[10px] uppercase text-slate-500 font-bold">{k}</div><div className="font-mono font-semibold">{v}</div></div>
+            ))}
+          </div>
+          <div>
+            <div className="text-xs font-bold uppercase text-slate-500 mb-2">Jadwal Angsuran</div>
+            <DataTable testid="schedule-table" rows={loan.schedule} columns={[
+              { key: "no", label: "Ke" }, { key: "due", label: "Jatuh Tempo", date: true }, { key: "amount", label: "Angsuran", money: true },
+              { key: "status", label: "Status", render: (r) => <span className={r.status === "lunas" ? "text-emerald-700 font-semibold" : r.status === "sebagian" ? "text-amber-600" : "text-slate-400"}>{r.status === "lunas" ? "Lunas" : r.status === "sebagian" ? "Sebagian" : "Belum"}</span> },
+            ]} />
+          </div>
+          <div>
+            <div className="text-xs font-bold uppercase text-slate-500 mb-2">Riwayat Pembayaran</div>
+            <DataTable testid="loan-payments-table" rows={loan.payments} columns={[
+              { key: "date", label: "Tanggal", render: (r) => `${fmtDate(r.date)} ${r.time}` }, { key: "receipt_no", label: "No Kwitansi" },
+              { key: "amount", label: "Bayar", money: true }, { key: "denda", label: "Denda", money: true }, { key: "sisa_after", label: "Sisa", money: true },
+              { key: "petugas_name", label: "Petugas" },
+              { key: "x", label: "", render: (r) => <Button size="sm" variant="ghost" onClick={() => onReceipt(paymentReceipt(r))} data-testid={`payment-receipt-${r.id}`}><ReceiptIcon className="h-4 w-4" /></Button> },
+            ]} />
+          </div>
+        </div>
+      )}
+    </DialogContent>
+  </Dialog>
+);
+
+const PayoffDialog = ({ loan, onClose, onDone }) => {
+  const [denda, setDenda] = useState(loan?.state?.denda_saran || 0);
+  const [busy, setBusy] = useState(false);
+  if (!loan) return null;
+  const go = async () => {
+    setBusy(true);
+    try {
+      const { data } = await api.post(`/loans/${loan.id}/payoff`, { denda });
+      toast.success("Pelunasan cepat berhasil");
+      onDone(data);
+    } catch (e) {
+      toast.error(errMsg(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="bg-white max-w-md" data-testid="payoff-dialog">
+        <DialogHeader><DialogTitle className="font-heading">Pelunasan Cepat — {loan.nasabah_name}</DialogTitle></DialogHeader>
+        <div className="space-y-3 text-sm">
+          <div className="flex justify-between"><span>Sisa utang</span><b className="font-mono" data-testid="payoff-sisa">{rp(loan.sisa)}</b></div>
+          <Field label="Denda keterlambatan"><MoneyInput value={denda} onChange={setDenda} testid="payoff-denda" /></Field>
+          <div className="flex justify-between text-base border-t pt-2"><span>Total dibayar</span><b className="font-mono text-emerald-700">{rp(loan.sisa + denda)}</b></div>
+        </div>
+        <DialogFooter><Button className="bg-emerald-700 hover:bg-emerald-800" disabled={busy} onClick={go} data-testid="payoff-confirm-btn">Konfirmasi Pelunasan</Button></DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+};
+
+export default function LoanTable({ rows, reload, testid = "loans-table", allowTopup = true }) {
+  const { isRoot, can } = useAuth();
+  const [detail, setDetail] = useState(null);
+  const [payoff, setPayoff] = useState(null);
+  const [topup, setTopup] = useState(null);
+  const [receipt, setReceipt] = useState(null);
+  const [del, setDel] = useState(null);
+
+  const openDetail = async (r) => {
+    const { data } = await api.get(`/loans/${r.id}`);
+    setDetail(data);
+  };
+  const doDelete = async () => {
+    try {
+      await api.delete(`/loans/${del.id}`);
+      toast.success("Data pinjaman dihapus");
+      setDel(null);
+      reload();
+    } catch (e) {
+      toast.error(errMsg(e));
+    }
+  };
+  const columns = [
+    ...loanColumns,
+    {
+      key: "aksi", label: "Aksi", noExport: true, render: (r, i) => (
+        <div className="flex gap-1 whitespace-nowrap">
+          <Button size="sm" variant="ghost" title="Detail" onClick={() => openDetail(r)} data-testid={`loan-detail-btn-${i}`}><Eye className="h-4 w-4" /></Button>
+          {r.status === "aktif" && (can("pinjaman") || can("pembayaran")) && <Button size="sm" variant="ghost" title="Pelunasan Cepat" onClick={() => setPayoff(r)} data-testid={`loan-payoff-btn-${i}`}><Zap className="h-4 w-4 text-amber-600" /></Button>}
+          {r.status === "aktif" && allowTopup && can("pinjaman") && <Button size="sm" variant="ghost" title="Top Up" onClick={() => setTopup(r)} data-testid={`loan-topup-btn-${i}`}><ArrowUpCircle className="h-4 w-4 text-blue-600" /></Button>}
+          {isRoot && <Button size="sm" variant="ghost" title="Hapus" onClick={() => setDel(r)} data-testid={`loan-delete-btn-${i}`}><Trash2 className="h-4 w-4 text-red-600" /></Button>}
+        </div>
+      ),
+    },
+  ];
+  return (
+    <>
+      <DataTable testid={testid} columns={columns} rows={rows} footer={loanFooter(rows)} rowClass={(r) => (r.status === "lunas" ? "opacity-60" : "")} />
+      <DetailDialog loan={detail} onClose={() => setDetail(null)} onReceipt={setReceipt} />
+      {payoff && <PayoffDialog loan={payoff} onClose={() => setPayoff(null)} onDone={(p) => { setPayoff(null); setReceipt(paymentReceipt(p)); reload(); }} />}
+      <Dialog open={!!topup} onOpenChange={(o) => !o && setTopup(null)}>
+        <DialogContent className="bg-white max-w-5xl max-h-[92vh] overflow-y-auto" data-testid="topup-dialog">
+          <DialogHeader><DialogTitle className="font-heading">Top Up Pinjaman</DialogTitle></DialogHeader>
+          {topup && <LoanForm mode="topup" prev={topup} onDone={() => { setTopup(null); reload(); }} />}
+        </DialogContent>
+      </Dialog>
+      <Dialog open={!!del} onOpenChange={(o) => !o && setDel(null)}>
+        <DialogContent className="bg-white max-w-sm" data-testid="loan-delete-dialog">
+          <DialogHeader><DialogTitle>Hapus data pinjaman?</DialogTitle></DialogHeader>
+          <p className="text-sm text-slate-600">Seluruh transaksi terkait ({del?.nasabah_name}) di laporan keuangan juga akan dihapus.</p>
+          <DialogFooter><Button variant="destructive" onClick={doDelete} data-testid="loan-delete-confirm-btn">Hapus</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <ReceiptDialog receipt={receipt} onClose={() => setReceipt(null)} />
+    </>
+  );
+}

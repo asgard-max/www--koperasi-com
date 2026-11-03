@@ -1,0 +1,1215 @@
+from dotenv import load_dotenv
+from pathlib import Path
+load_dotenv(Path(__file__).parent / '.env')
+
+import os
+import uuid
+import math
+import calendar
+import logging
+import jwt
+import bcrypt
+from datetime import datetime, timezone, timedelta, date
+from zoneinfo import ZoneInfo
+from typing import Optional, List
+from fastapi import FastAPI, APIRouter, HTTPException, Request, Depends
+from starlette.middleware.cors import CORSMiddleware
+from motor.motor_asyncio import AsyncIOMotorClient
+from pydantic import BaseModel
+
+client = AsyncIOMotorClient(os.environ['MONGO_URL'])
+db = client[os.environ['DB_NAME']]
+JWT_SECRET = os.environ['JWT_SECRET']
+TZ = ZoneInfo("Asia/Jakarta")
+MAIN = "main"
+MAX_USERS = 20
+MAX_RANGE_DAYS = 123
+MENUS = ["dasbor", "nasabah", "pinjaman", "pembayaran", "cashbond_petugas", "cashbond_nasabah", "tabungan", "adm",
+         "modal_staff", "storting", "laporan_petugas", "laporan_keuangan", "user", "salinan", "owner", "pengaturan"]
+DATA_COLS = ["nasabah", "loans", "payments", "ledger", "savings_tx", "staff_modal", "cashbond_periods", "cashbond_usage"]
+TYPE_LABEL = {
+    "modal": "Modal Staff", "pencairan": "Pencairan Pinjaman", "pencairan_topup": "Pencairan Top Up",
+    "pencairan_cashbond": "Pencairan Cashbond Nasabah", "adm": "Biaya Administrasi", "tabungan_setor": "Setoran / Potongan Tabungan",
+    "angsuran": "Pembayaran Angsuran", "denda": "Denda Keterlambatan", "pelunasan_cepat": "Pelunasan Cepat",
+    "pelunasan_topup": "Pelunasan via Top Up", "penarikan_tabungan": "Penarikan Tabungan",
+    "cashbond_petugas": "Setoran Cashbond Petugas", "cashbond_konfirmasi": "Konfirmasi Cashbond Petugas",
+}
+DEFAULT_SETTINGS = {"nama_koperasi": "Koperasi Simpan Pinjam", "alamat": "", "telepon": "", "logo": "",
+                    "op_enabled": False, "op_start": "", "op_end": ""}
+
+app = FastAPI()
+api = APIRouter(prefix="/api")
+
+
+# ---------- helpers ----------
+def now():
+    return datetime.now(TZ)
+
+
+def today():
+    return now().date().isoformat()
+
+
+def nid():
+    return uuid.uuid4().hex[:12]
+
+
+async def find(col, q, sort=None, proj=None):
+    cur = db[col].find(q, {"_id": 0, **(proj or {})})
+    if sort:
+        cur = cur.sort(sort)
+    return await cur.to_list(50000)
+
+
+async def one(col, q):
+    return await db[col].find_one(q, {"_id": 0})
+
+
+def hash_pw(p):
+    return bcrypt.hashpw(p.encode(), bcrypt.gensalt()).decode()
+
+
+def verify_pw(p, h):
+    try:
+        return bcrypt.checkpw(p.encode(), h.encode())
+    except Exception:
+        return False
+
+
+def make_token(u):
+    return jwt.encode({"sub": u["id"], "ws": u["ws"], "type": "access",
+                       "exp": datetime.now(timezone.utc) + timedelta(hours=12)}, JWT_SECRET, algorithm="HS256")
+
+
+async def current_user(request: Request):
+    h = request.headers.get("Authorization", "")
+    if not h.startswith("Bearer "):
+        raise HTTPException(401, "Belum login")
+    try:
+        p = jwt.decode(h[7:], JWT_SECRET, algorithms=["HS256"])
+    except jwt.InvalidTokenError:
+        raise HTTPException(401, "Sesi berakhir, silakan login ulang")
+    u = await db.users.find_one({"id": p["sub"], "ws": p["ws"]}, {"_id": 0, "password_hash": 0})
+    if not u or not u.get("active", True):
+        raise HTTPException(401, "Akun tidak aktif")
+    return u
+
+
+def is_root(u):
+    return u["role"] == "admin_utama"
+
+
+def need(*menus):
+    async def dep(u=Depends(current_user)):
+        if not is_root(u) and not any(m in u.get("menus", []) for m in menus):
+            raise HTTPException(403, "Anda tidak memiliki akses ke menu ini")
+        return u
+    return dep
+
+
+def root_only(u):
+    if not is_root(u):
+        raise HTTPException(403, "Hanya Admin Utama")
+
+
+async def get_settings(ws):
+    s = await one("settings", {"ws": ws})
+    if not s:
+        s = {"ws": ws, **DEFAULT_SETTINGS}
+        await db.settings.insert_one(dict(s))
+        s.pop("_id", None)
+    return s
+
+
+async def check_op(u):
+    s = await get_settings(u["ws"])
+    if s.get("op_enabled") and s.get("op_start") and s.get("op_end"):
+        t = today()
+        if not (s["op_start"] <= t <= s["op_end"]):
+            raise HTTPException(403, f"Di luar jadwal operasional ({s['op_start']} s/d {s['op_end']})")
+
+
+def check_range(start, end):
+    try:
+        d1, d2 = date.fromisoformat(start), date.fromisoformat(end)
+    except Exception:
+        raise HTTPException(400, "Format tanggal tidak valid")
+    if d2 < d1:
+        raise HTTPException(400, "Tanggal akhir harus setelah tanggal awal")
+    if (d2 - d1).days > MAX_RANGE_DAYS:
+        raise HTTPException(400, "Rentang tanggal maksimal 4 bulan")
+
+
+def scope_q(u):
+    if is_root(u):
+        return {}
+    ors = [{"petugas_id": u["id"]}]
+    if u.get("wilayah"):
+        ors.append({"wilayah": u["wilayah"]})
+    return {"$or": ors}
+
+
+async def post_ledger(u, type_, direction, amount, desc, nasabah=None, ref=None, petugas=None, extra=None):
+    t = now()
+    p = petugas or u
+    doc = {"id": nid(), "ws": u["ws"], "date": t.date().isoformat(), "time": t.strftime("%H:%M:%S"), "ts": t.isoformat(),
+           "type": type_, "type_label": TYPE_LABEL.get(type_, type_), "direction": direction, "amount": round(amount),
+           "description": desc, "nasabah_id": (nasabah or {}).get("id"), "nasabah_name": (nasabah or {}).get("name", ""),
+           "petugas_id": p["id"], "petugas_name": p["name"], "input_by": u["name"], "ref": ref, **(extra or {})}
+    await db.ledger.insert_one(dict(doc))
+    return doc
+
+
+def calc_amt(mode, val, base):
+    v = float(val or 0)
+    return round(base * v / 100) if mode == "persen" else round(v)
+
+
+def add_months(d, n):
+    m = d.month - 1 + n
+    y = d.year + m // 12
+    m = m % 12 + 1
+    return date(y, m, min(d.day, calendar.monthrange(y, m)[1]))
+
+
+def schedule_dates(loan):
+    d0 = date.fromisoformat(loan["start_date"])
+    f = loan["frequency"]
+    out = []
+    for i in range(1, loan["tenor"] + 1):
+        if f == "harian":
+            out.append(d0 + timedelta(days=i))
+        elif f == "mingguan":
+            out.append(d0 + timedelta(weeks=i))
+        else:
+            out.append(add_months(d0, i))
+    return out
+
+
+def loan_state(loan, on=None):
+    d = date.fromisoformat(on) if on else now().date()
+    dues = schedule_dates(loan)
+    due_count = sum(1 for x in dues if x <= d)
+    expected = min(due_count * loan["angsuran"], loan["total_utang"])
+    tunggakan = max(0, expected - loan["paid_total"])
+    paid_inst = int(loan["paid_total"] // loan["angsuran"]) if loan["angsuran"] else 0
+    next_due = dues[paid_inst] if paid_inst < len(dues) else None
+    days_late = (d - next_due).days if next_due and next_due < d and tunggakan > 0 else 0
+    missed = math.ceil(tunggakan / loan["angsuran"]) if loan["angsuran"] else 0
+    if loan["status"] != "aktif":
+        status = "lunas"
+    elif missed >= 20:
+        status = "nonaktif"
+    elif tunggakan > 0:
+        status = "macet"
+    else:
+        status = "aktif"
+    return {"due_today": d in dues, "tunggakan": tunggakan, "days_late": days_late, "missed": missed,
+            "next_due": next_due.isoformat() if next_due else None, "status_bayar": status,
+            "denda_saran": round(days_late * loan.get("denda_per_hari", 0)), "due_count": due_count}
+
+
+# ---------- models ----------
+class LoginIn(BaseModel):
+    email: str
+    password: str
+    access_code: Optional[str] = ""
+
+
+class UserIn(BaseModel):
+    name: str
+    email: str
+    password: Optional[str] = ""
+    role: str = "petugas"
+    wilayah: str = ""
+    menus: List[str] = []
+    active: bool = True
+
+
+class NasabahIn(BaseModel):
+    name: str
+    nik: str = ""
+    phone: str = ""
+    address: str = ""
+    wilayah: str = ""
+    petugas_id: Optional[str] = None
+
+
+class LoanIn(BaseModel):
+    kind: str = "pinjaman"
+    nasabah_id: Optional[str] = None
+    new_nasabah: Optional[NasabahIn] = None
+    pokok: float
+    bunga_pct: float = 0
+    tenor: int = 1
+    frequency: str = "harian"
+    adm_mode: str = "persen"
+    adm_value: float = 0
+    tab_mode: str = "persen"
+    tab_value: float = 0
+    denda_per_hari: float = 0
+    start_date: Optional[str] = None
+    color: str = ""
+    source: str = "kas"
+    cashbond_petugas_id: Optional[str] = None
+    note: str = ""
+
+
+class PayIn(BaseModel):
+    loan_id: str
+    amount: float
+    denda: float = 0
+    note: str = ""
+
+
+class PayoffIn(BaseModel):
+    denda: float = 0
+    note: str = ""
+
+
+class SavingIn(BaseModel):
+    nasabah_id: str
+    amount: float
+    note: str = ""
+
+
+class ModalIn(BaseModel):
+    petugas_id: str
+    amount: float
+    wilayah: str = ""
+    date: Optional[str] = None
+    note: str = ""
+
+
+class CashbondIn(BaseModel):
+    petugas_id: str
+    amount: float
+    note: str = ""
+
+
+class SettingsIn(BaseModel):
+    nama_koperasi: Optional[str] = None
+    alamat: Optional[str] = None
+    telepon: Optional[str] = None
+    logo: Optional[str] = None
+    op_enabled: Optional[bool] = None
+    op_start: Optional[str] = None
+    op_end: Optional[str] = None
+
+
+class WorkspaceIn(BaseModel):
+    name: str
+    access_code: str
+    admin_name: str = "Admin Utama"
+    admin_email: str
+    admin_password: str
+    copy_data: bool = False
+
+
+class CodeIn(BaseModel):
+    access_code: str
+    name: Optional[str] = None
+
+
+class ConfirmIn(BaseModel):
+    confirm: str
+
+
+# ---------- auth ----------
+def parse_device(ua):
+    ua = ua or ""
+    os_ = next((n for k, n in [("Android", "Android"), ("iPhone", "iPhone"), ("iPad", "iPad"), ("Windows", "Windows"),
+                               ("Mac OS", "macOS"), ("Linux", "Linux")] if k in ua), "Lainnya")
+    br = next((n for k, n in [("Edg", "Edge"), ("OPR", "Opera"), ("Chrome", "Chrome"), ("Firefox", "Firefox"),
+                              ("Safari", "Safari")] if k in ua), "Browser")
+    return f"{br} di {os_}"
+
+
+@api.post("/auth/login")
+async def login(body: LoginIn, request: Request):
+    ws = MAIN
+    code = (body.access_code or "").strip()
+    if code:
+        w = await one("workspaces", {"access_code": code})
+        if not w:
+            raise HTTPException(401, "Kode akses salinan tidak ditemukan")
+        ws = w["id"]
+    email = body.email.strip().lower()
+    ident = f"{request.client.host if request.client else ''}:{ws}:{email}"
+    att = await one("login_attempts", {"identifier": ident})
+    if att and att.get("count", 0) >= 5 and att.get("until", "") > datetime.now(timezone.utc).isoformat():
+        raise HTTPException(429, "Terlalu banyak percobaan, coba lagi 15 menit lagi")
+    u = await one("users", {"email": email, "ws": ws})
+    if not u or not verify_pw(body.password, u.get("password_hash", "")):
+        cnt = (att or {}).get("count", 0) + 1
+        await db.login_attempts.update_one({"identifier": ident}, {"$set": {
+            "count": cnt, "until": (datetime.now(timezone.utc) + timedelta(minutes=15)).isoformat()}}, upsert=True)
+        raise HTTPException(401, "Email atau sandi salah")
+    if not u.get("active", True):
+        raise HTTPException(403, "Akun dinonaktifkan oleh Admin Utama")
+    await db.login_attempts.delete_one({"identifier": ident})
+    ua = request.headers.get("user-agent", "")
+    ip = request.headers.get("x-forwarded-for", request.client.host if request.client else "").split(",")[0].strip()
+    t = now()
+    dev = parse_device(ua)
+    await db.login_history.insert_one({"id": nid(), "ws": ws, "user_id": u["id"], "name": u["name"], "email": u["email"],
+                                       "role": u["role"], "ts": t.isoformat(), "date": t.date().isoformat(),
+                                       "time": t.strftime("%H:%M:%S"), "device": dev, "user_agent": ua, "ip": ip})
+    await db.users.update_one({"id": u["id"], "ws": ws}, {"$set": {"last_login": t.isoformat(), "last_device": dev}})
+    u.pop("password_hash", None)
+    return {"token": make_token(u), "user": u}
+
+
+@api.get("/auth/me")
+async def me(u=Depends(current_user)):
+    s = await get_settings(u["ws"])
+    w = await one("workspaces", {"id": u["ws"]}) if u["ws"] != MAIN else None
+    return {"user": u, "settings": s, "workspace": w, "menus": MENUS}
+
+
+@api.get("/public/branding")
+async def branding():
+    s = await get_settings(MAIN)
+    return {"nama_koperasi": s["nama_koperasi"], "logo": s.get("logo", "")}
+
+
+# ---------- users ----------
+@api.get("/users")
+async def list_users(u=Depends(need("user"))):
+    return await find("users", {"ws": u["ws"]}, [("created_at", 1)], {"password_hash": 0})
+
+
+@api.get("/users/lite")
+async def users_lite(u=Depends(current_user)):
+    return await find("users", {"ws": u["ws"]}, [("created_at", 1)],
+                      {"password_hash": 0, "menus": 0, "email": 0, "last_device": 0})
+
+
+@api.post("/users")
+async def create_user(body: UserIn, u=Depends(need("user"))):
+    root_only(u)
+    if await db.users.count_documents({"ws": u["ws"]}) >= MAX_USERS:
+        raise HTTPException(400, f"Maksimal {MAX_USERS} pengguna")
+    email = body.email.strip().lower()
+    if await one("users", {"ws": u["ws"], "email": email}):
+        raise HTTPException(400, "Email sudah terdaftar")
+    if not body.password or len(body.password) < 6:
+        raise HTTPException(400, "Sandi minimal 6 karakter")
+    doc = {"id": nid(), "ws": u["ws"], "name": body.name, "email": email, "password_hash": hash_pw(body.password),
+           "role": body.role, "wilayah": body.wilayah, "menus": [m for m in body.menus if m in MENUS],
+           "active": body.active, "created_at": now().isoformat()}
+    await db.users.insert_one(dict(doc))
+    doc.pop("password_hash")
+    return doc
+
+
+@api.put("/users/{uid}")
+async def update_user(uid: str, body: UserIn, u=Depends(need("user"))):
+    root_only(u)
+    target = await one("users", {"id": uid, "ws": u["ws"]})
+    if not target:
+        raise HTTPException(404, "Pengguna tidak ditemukan")
+    email = body.email.strip().lower()
+    if await one("users", {"ws": u["ws"], "email": email, "id": {"$ne": uid}}):
+        raise HTTPException(400, "Email sudah dipakai")
+    upd = {"name": body.name, "email": email, "role": body.role, "wilayah": body.wilayah,
+           "menus": [m for m in body.menus if m in MENUS], "active": body.active}
+    if uid == u["id"]:
+        upd["role"], upd["active"] = "admin_utama", True
+    if body.password:
+        if len(body.password) < 6:
+            raise HTTPException(400, "Sandi minimal 6 karakter")
+        upd["password_hash"] = hash_pw(body.password)
+    await db.users.update_one({"id": uid, "ws": u["ws"]}, {"$set": upd})
+    return {"ok": True}
+
+
+@api.delete("/users/{uid}")
+async def delete_user(uid: str, u=Depends(need("user"))):
+    root_only(u)
+    if uid == u["id"]:
+        raise HTTPException(400, "Tidak bisa menghapus akun sendiri")
+    await db.users.delete_one({"id": uid, "ws": u["ws"]})
+    return {"ok": True}
+
+
+@api.get("/login-history")
+async def login_history(u=Depends(need("user", "owner"))):
+    return await find("login_history", {"ws": u["ws"]}, [("ts", -1)])
+
+
+# ---------- nasabah ----------
+async def resolve_petugas(u, pid):
+    if not pid:
+        return u
+    p = await one("users", {"id": pid, "ws": u["ws"]})
+    if not p:
+        raise HTTPException(400, "Petugas tidak ditemukan")
+    return p
+
+
+async def nasabah_summary(ws, nas_list):
+    ids = [n["id"] for n in nas_list]
+    loans = await find("loans", {"ws": ws, "nasabah_id": {"$in": ids}})
+    by = {}
+    for ln in loans:
+        by.setdefault(ln["nasabah_id"], []).append(ln)
+    for n in nas_list:
+        ls = by.get(n["id"], [])
+        act = [x for x in ls if x["status"] == "aktif"]
+        n["pinjaman_aktif"] = len(act)
+        n["sisa_utang"] = sum(x["sisa"] for x in act)
+        n["total_pinjaman"] = sum(x["pokok"] for x in ls)
+        st = [loan_state(x)["status_bayar"] for x in act]
+        n["status"] = ("nonaktif" if "nonaktif" in st else "macet" if "macet" in st else "aktif") if act else ("lunas" if ls else "baru")
+        n["has_cashbond"] = any(x["kind"] == "cashbond" for x in ls)
+        n["has_topup"] = any(x["kind"] == "topup" for x in ls)
+    return nas_list
+
+
+@api.get("/nasabah")
+async def list_nasabah(u=Depends(current_user)):
+    q = {"ws": u["ws"], **scope_q(u)}
+    return await nasabah_summary(u["ws"], await find("nasabah", q, [("created_at", 1)]))
+
+
+@api.post("/nasabah")
+async def create_nasabah(body: NasabahIn, u=Depends(need("nasabah", "pinjaman"))):
+    return await insert_nasabah(u, body)
+
+
+async def insert_nasabah(u, body: NasabahIn):
+    p = await resolve_petugas(u, body.petugas_id)
+    doc = {"id": nid(), "ws": u["ws"], "name": body.name.strip(), "nik": body.nik, "phone": body.phone,
+           "address": body.address, "wilayah": body.wilayah or p.get("wilayah", ""), "petugas_id": p["id"],
+           "petugas_name": p["name"], "savings": 0, "created_at": now().isoformat(), "created_by": u["name"]}
+    if not doc["name"]:
+        raise HTTPException(400, "Nama nasabah wajib diisi")
+    await db.nasabah.insert_one(dict(doc))
+    return doc
+
+
+@api.put("/nasabah/{nid_}")
+async def update_nasabah(nid_: str, body: NasabahIn, u=Depends(need("nasabah"))):
+    n = await one("nasabah", {"id": nid_, "ws": u["ws"]})
+    if not n:
+        raise HTTPException(404, "Nasabah tidak ditemukan")
+    p = await resolve_petugas(u, body.petugas_id or n["petugas_id"])
+    upd = {"name": body.name, "nik": body.nik, "phone": body.phone, "address": body.address,
+           "wilayah": body.wilayah, "petugas_id": p["id"], "petugas_name": p["name"]}
+    await db.nasabah.update_one({"id": nid_, "ws": u["ws"]}, {"$set": upd})
+    await db.loans.update_many({"nasabah_id": nid_, "ws": u["ws"]}, {"$set": {
+        "nasabah_name": body.name, "phone": body.phone, "wilayah": body.wilayah, "petugas_id": p["id"], "petugas_name": p["name"]}})
+    return {"ok": True}
+
+
+@api.delete("/nasabah/{nid_}")
+async def delete_nasabah(nid_: str, u=Depends(need("nasabah"))):
+    if await db.loans.count_documents({"nasabah_id": nid_, "ws": u["ws"]}):
+        raise HTTPException(400, "Nasabah memiliki riwayat pinjaman, tidak dapat dihapus")
+    await db.nasabah.delete_one({"id": nid_, "ws": u["ws"]})
+    return {"ok": True}
+
+
+# ---------- cashbond helpers ----------
+async def open_period(ws, pid):
+    return await db.cashbond_periods.find_one({"ws": ws, "petugas_id": pid, "status": "open"}, {"_id": 0})
+
+
+async def period_used(ws, period_id):
+    rows = await find("cashbond_usage", {"ws": ws, "period_id": period_id})
+    return sum(r["amount"] for r in rows)
+
+
+# ---------- loans ----------
+async def create_loan_core(u, body: LoanIn, nas, kind, prev=None):
+    if body.pokok <= 0 or body.tenor < 1:
+        raise HTTPException(400, "Jumlah pinjaman dan tenor harus diisi")
+    if body.frequency not in ("harian", "mingguan", "bulanan"):
+        raise HTTPException(400, "Jenis angsuran tidak valid")
+    P = round(body.pokok)
+    sisa_lama = prev["sisa"] if prev else 0
+    if P <= sisa_lama:
+        raise HTTPException(400, "Pinjaman top up harus lebih besar dari sisa utang lama")
+    total_bunga = round(P * body.bunga_pct / 100)
+    total = P + total_bunga
+    angsuran = math.ceil(total / body.tenor)
+    base = P - sisa_lama
+    adm = calc_amt(body.adm_mode, body.adm_value, base)
+    tab = calc_amt(body.tab_mode, body.tab_value, base)
+    cair = base - adm - tab
+    if cair < 0:
+        raise HTTPException(400, "Biaya administrasi dan tabungan melebihi dana yang dicairkan")
+    source = "cashbond" if kind == "cashbond" else body.source
+    period = None
+    if source == "cashbond":
+        cb_p = await resolve_petugas(u, body.cashbond_petugas_id)
+        period = await open_period(u["ws"], cb_p["id"])
+        if not period:
+            raise HTTPException(400, f"Tidak ada periode cashbond aktif untuk {cb_p['name']}")
+        sisa_cb = period["modal"] - await period_used(u["ws"], period["id"])
+        if cair > sisa_cb:
+            raise HTTPException(400, f"Saldo cashbond tidak cukup (sisa Rp {sisa_cb:,.0f})".replace(",", "."))
+    t = now()
+    loan = {"id": nid(), "ws": u["ws"], "kind": kind, "nasabah_id": nas["id"], "nasabah_name": nas["name"],
+            "phone": nas.get("phone", ""), "wilayah": nas.get("wilayah", ""), "petugas_id": nas["petugas_id"],
+            "petugas_name": nas["petugas_name"], "pokok": P, "bunga_pct": body.bunga_pct, "total_bunga": total_bunga,
+            "total_utang": total, "tenor": body.tenor, "frequency": body.frequency, "angsuran": angsuran,
+            "adm_mode": body.adm_mode, "adm_value": body.adm_value, "adm": adm, "tab_mode": body.tab_mode,
+            "tab_value": body.tab_value, "tabungan": tab, "base": base, "cair": cair, "sisa_lama": sisa_lama,
+            "prev_loan_id": prev["id"] if prev else None, "denda_per_hari": round(body.denda_per_hari),
+            "start_date": body.start_date or t.date().isoformat(), "date": t.date().isoformat(),
+            "time": t.strftime("%H:%M:%S"), "ts": t.isoformat(), "paid_total": 0, "sisa": total, "status": "aktif",
+            "color": body.color, "source": source, "cashbond_period_id": period["id"] if period else None,
+            "input_by": u["name"], "input_by_id": u["id"], "note": body.note}
+    await db.loans.insert_one(dict(loan))
+    label = {"pinjaman": "pencairan", "topup": "pencairan_topup", "cashbond": "pencairan_cashbond"}[kind]
+    src = " (dana cashbond petugas)" if source == "cashbond" else ""
+    if prev:
+        await db.loans.update_one({"id": prev["id"], "ws": u["ws"]}, {"$set": {
+            "status": "lunas", "lunas_via": "topup", "paid_total": prev["total_utang"], "sisa": 0, "lunas_at": t.isoformat()}})
+        bp = round(sisa_lama * prev["total_bunga"] / prev["total_utang"]) if prev["total_utang"] else 0
+        await post_ledger(u, "pelunasan_topup", "in", sisa_lama, f"Pelunasan sisa utang lama via top up", nas, prev["id"],
+                          extra={"bunga_part": bp, "loan_id": prev["id"]})
+    await post_ledger(u, label, "out", P, f"{TYPE_LABEL[label]} {body.tenor}x {body.frequency}{src}", nas, loan["id"],
+                      extra={"loan_id": loan["id"], "color": body.color})
+    if adm:
+        rate = f"{body.adm_value:g}%" if body.adm_mode == "persen" else "nominal"
+        await post_ledger(u, "adm", "in", adm, f"Biaya adm {rate} dari Rp {base:,.0f}".replace(",", "."), nas, loan["id"],
+                          extra={"loan_id": loan["id"], "pokok": P, "base": base, "rate": rate, "kind": kind})
+    if tab:
+        await db.nasabah.update_one({"id": nas["id"], "ws": u["ws"]}, {"$inc": {"savings": tab}})
+        n2 = await one("nasabah", {"id": nas["id"], "ws": u["ws"]})
+        await db.savings_tx.insert_one({"id": nid(), "ws": u["ws"], "nasabah_id": nas["id"], "nasabah_name": nas["name"],
+                                        "type": "setor", "amount": tab, "balance": n2["savings"], "ref": loan["id"],
+                                        "note": "Potongan tabungan pencairan", "date": t.date().isoformat(),
+                                        "time": t.strftime("%H:%M:%S"), "ts": t.isoformat(), "petugas_name": u["name"]})
+        await post_ledger(u, "tabungan_setor", "in", tab, "Potongan tabungan dari pencairan", nas, loan["id"],
+                          extra={"loan_id": loan["id"]})
+    if period:
+        await db.cashbond_usage.insert_one({"id": nid(), "ws": u["ws"], "period_id": period["id"], "loan_id": loan["id"],
+                                            "nasabah_name": nas["name"], "kind": kind, "amount": cair,
+                                            "date": t.date().isoformat(), "time": t.strftime("%H:%M:%S"),
+                                            "ts": t.isoformat(), "input_by": u["name"]})
+    return loan
+
+
+@api.post("/loans")
+async def create_loan(body: LoanIn, u=Depends(need("pinjaman", "cashbond_nasabah"))):
+    await check_op(u)
+    if body.kind not in ("pinjaman", "cashbond"):
+        raise HTTPException(400, "Jenis tidak valid")
+    if body.nasabah_id:
+        nas = await one("nasabah", {"id": body.nasabah_id, "ws": u["ws"]})
+        if not nas:
+            raise HTTPException(404, "Nasabah tidak ditemukan")
+    elif body.new_nasabah:
+        nas = await insert_nasabah(u, body.new_nasabah)
+    else:
+        raise HTTPException(400, "Pilih nasabah atau isi data nasabah baru")
+    return await create_loan_core(u, body, nas, body.kind)
+
+
+@api.post("/loans/{lid}/topup")
+async def topup(lid: str, body: LoanIn, u=Depends(need("pinjaman"))):
+    await check_op(u)
+    prev = await one("loans", {"id": lid, "ws": u["ws"]})
+    if not prev or prev["status"] != "aktif":
+        raise HTTPException(400, "Pinjaman tidak aktif")
+    nas = await one("nasabah", {"id": prev["nasabah_id"], "ws": u["ws"]})
+    return await create_loan_core(u, body, nas, "topup", prev)
+
+
+@api.get("/loans")
+async def list_loans(kind: Optional[str] = None, status: Optional[str] = None, u=Depends(current_user)):
+    q = {"ws": u["ws"], **scope_q(u)}
+    if kind:
+        q["kind"] = {"$in": kind.split(",")}
+    if status:
+        q["status"] = status
+    loans = await find("loans", q, [("ts", 1)])
+    for ln in loans:
+        ln["state"] = loan_state(ln)
+    return loans
+
+
+@api.get("/loans/{lid}")
+async def get_loan(lid: str, u=Depends(current_user)):
+    ln = await one("loans", {"id": lid, "ws": u["ws"]})
+    if not ln:
+        raise HTTPException(404, "Pinjaman tidak ditemukan")
+    dues = schedule_dates(ln)
+    sched, cum = [], 0
+    for i, d in enumerate(dues):
+        amt = min(ln["angsuran"], ln["total_utang"] - cum)
+        cum += amt
+        sched.append({"no": i + 1, "due": d.isoformat(), "amount": amt,
+                      "status": "lunas" if ln["paid_total"] >= cum else ("sebagian" if ln["paid_total"] > cum - amt else "belum")})
+    ln["schedule"] = sched
+    ln["payments"] = await find("payments", {"ws": u["ws"], "loan_id": lid}, [("ts", 1)])
+    ln["state"] = loan_state(ln)
+    return ln
+
+
+@api.delete("/loans/{lid}")
+async def delete_loan(lid: str, u=Depends(need("pinjaman"))):
+    root_only(u)
+    ln = await one("loans", {"id": lid, "ws": u["ws"]})
+    if not ln:
+        raise HTTPException(404, "Pinjaman tidak ditemukan")
+    if await db.loans.count_documents({"ws": u["ws"], "prev_loan_id": lid}):
+        raise HTTPException(400, "Pinjaman ini sudah di-top up, hapus pinjaman top up terlebih dahulu")
+    if ln.get("tabungan"):
+        await db.nasabah.update_one({"id": ln["nasabah_id"], "ws": u["ws"]}, {"$inc": {"savings": -ln["tabungan"]}})
+    if ln.get("prev_loan_id"):
+        prev = await one("loans", {"id": ln["prev_loan_id"], "ws": u["ws"]})
+        restored = prev["total_utang"] - ln["sisa_lama"]
+        await db.loans.update_one({"id": prev["id"], "ws": u["ws"]}, {"$set": {
+            "status": "aktif", "paid_total": restored, "sisa": ln["sisa_lama"]}, "$unset": {"lunas_via": "", "lunas_at": ""}})
+        await db.ledger.delete_many({"ws": u["ws"], "ref": prev["id"], "type": "pelunasan_topup"})
+    pay_ids = [p["id"] for p in await find("payments", {"ws": u["ws"], "loan_id": lid})]
+    await db.ledger.delete_many({"ws": u["ws"], "ref": {"$in": [lid] + pay_ids}})
+    await db.payments.delete_many({"ws": u["ws"], "loan_id": lid})
+    await db.savings_tx.delete_many({"ws": u["ws"], "ref": lid})
+    await db.cashbond_usage.delete_many({"ws": u["ws"], "loan_id": lid})
+    await db.loans.delete_one({"id": lid, "ws": u["ws"]})
+    return {"ok": True}
+
+
+# ---------- payments ----------
+async def record_payment(u, ln, amount, denda, kind, note):
+    amount = round(amount)
+    if amount <= 0:
+        raise HTTPException(400, "Jumlah bayar harus lebih dari 0")
+    if amount > ln["sisa"]:
+        raise HTTPException(400, "Jumlah bayar melebihi sisa utang")
+    t = now()
+    paid = ln["paid_total"] + amount
+    sisa = ln["total_utang"] - paid
+    status = "lunas" if sisa <= 0 else "aktif"
+    upd = {"paid_total": paid, "sisa": sisa, "status": status}
+    if status == "lunas":
+        upd["lunas_at"] = t.isoformat()
+        upd["lunas_via"] = kind
+    await db.loans.update_one({"id": ln["id"], "ws": u["ws"]}, {"$set": upd})
+    bp = round(amount * ln["total_bunga"] / ln["total_utang"]) if ln["total_utang"] else 0
+    pid = nid()
+    pay = {"id": pid, "ws": u["ws"], "receipt_no": f"KW-{t.strftime('%Y%m%d')}-{pid[:6].upper()}", "loan_id": ln["id"],
+           "nasabah_id": ln["nasabah_id"], "nasabah_name": ln["nasabah_name"], "phone": ln.get("phone", ""),
+           "kind": kind, "amount": amount, "denda": round(denda), "total": amount + round(denda), "bunga_part": bp,
+           "sisa_after": sisa, "paid_total": paid, "total_utang": ln["total_utang"], "lunas": status == "lunas",
+           "petugas_id": u["id"], "petugas_name": u["name"], "loan_petugas": ln["petugas_name"], "note": note,
+           "frequency": ln["frequency"], "angsuran": ln["angsuran"], "loan_kind": ln["kind"],
+           "date": t.date().isoformat(), "time": t.strftime("%H:%M:%S"), "ts": t.isoformat()}
+    await db.payments.insert_one(dict(pay))
+    nas = {"id": ln["nasabah_id"], "name": ln["nasabah_name"]}
+    typ = "pelunasan_cepat" if kind == "pelunasan_cepat" else "angsuran"
+    await post_ledger(u, typ, "in", amount, f"{TYPE_LABEL[typ]} {pay['receipt_no']}" + (" — LUNAS" if pay["lunas"] else ""),
+                      nas, pid, extra={"bunga_part": bp, "loan_id": ln["id"]})
+    if denda > 0:
+        await post_ledger(u, "denda", "in", denda, f"Denda keterlambatan {pay['receipt_no']}", nas, pid, extra={"loan_id": ln["id"]})
+    return pay
+
+
+@api.post("/payments")
+async def pay(body: PayIn, u=Depends(need("pembayaran"))):
+    await check_op(u)
+    ln = await one("loans", {"id": body.loan_id, "ws": u["ws"]})
+    if not ln or ln["status"] != "aktif":
+        raise HTTPException(400, "Pinjaman tidak aktif")
+    if await one("payments", {"ws": u["ws"], "loan_id": ln["id"], "date": today(), "kind": "angsuran"}):
+        raise HTTPException(400, "Angsuran hari ini sudah dikonfirmasi")
+    return await record_payment(u, ln, body.amount, body.denda, "angsuran", body.note)
+
+
+@api.post("/loans/{lid}/payoff")
+async def payoff(lid: str, body: PayoffIn, u=Depends(need("pinjaman", "pembayaran"))):
+    await check_op(u)
+    ln = await one("loans", {"id": lid, "ws": u["ws"]})
+    if not ln or ln["status"] != "aktif":
+        raise HTTPException(400, "Pinjaman tidak aktif")
+    return await record_payment(u, ln, ln["sisa"], body.denda, "pelunasan_cepat", body.note)
+
+
+@api.get("/payments")
+async def list_payments(start: str, end: str, u=Depends(current_user)):
+    check_range(start, end)
+    return await find("payments", {"ws": u["ws"], "date": {"$gte": start, "$lte": end}}, [("ts", 1)])
+
+
+@api.get("/billing")
+async def billing(on: Optional[str] = None, petugas_id: Optional[str] = None, u=Depends(need("pembayaran"))):
+    d = on or today()
+    q = {"ws": u["ws"], "status": "aktif", **scope_q(u)}
+    if petugas_id and is_root(u):
+        q["petugas_id"] = petugas_id
+    loans = await find("loans", q, [("ts", 1)])
+    paid_q = {"ws": u["ws"], "date": d, "kind": "angsuran"}
+    paid = {p["loan_id"]: p for p in await find("payments", paid_q)}
+    lunas_today = await find("loans", {"ws": u["ws"], "status": "lunas", "lunas_at": {"$regex": f"^{d}"},
+                                       "lunas_via": {"$ne": "topup"}, **({"petugas_id": petugas_id} if petugas_id and is_root(u) else {}),
+                                       **scope_q(u)})
+    rows = []
+    for ln in loans + lunas_today:
+        st = loan_state(ln, d)
+        p = paid.get(ln["id"])
+        if ln["status"] == "aktif" and not (st["due_today"] or st["tunggakan"] > 0 or p):
+            continue
+        rows.append({**ln, "state": st, "paid_today": bool(p) or ln["status"] == "lunas", "payment": p})
+    rows.sort(key=lambda r: (r["paid_today"], -r["state"]["tunggakan"]))
+    return rows
+
+
+# ---------- savings ----------
+@api.get("/savings")
+async def savings(u=Depends(need("tabungan"))):
+    nas = await find("nasabah", {"ws": u["ws"], **scope_q(u)}, [("created_at", 1)])
+    return await nasabah_summary(u["ws"], nas)
+
+
+@api.get("/savings/tx")
+async def savings_tx(start: str, end: str, nasabah_id: Optional[str] = None, u=Depends(need("tabungan"))):
+    check_range(start, end)
+    q = {"ws": u["ws"], "date": {"$gte": start, "$lte": end}}
+    if nasabah_id:
+        q["nasabah_id"] = nasabah_id
+    return await find("savings_tx", q, [("ts", 1)])
+
+
+async def savings_move(u, body: SavingIn, typ):
+    await check_op(u)
+    n = await one("nasabah", {"id": body.nasabah_id, "ws": u["ws"]})
+    if not n:
+        raise HTTPException(404, "Nasabah tidak ditemukan")
+    amt = round(body.amount)
+    if amt <= 0:
+        raise HTTPException(400, "Jumlah harus lebih dari 0")
+    if typ == "tarik":
+        if await db.loans.count_documents({"ws": u["ws"], "nasabah_id": n["id"], "status": "aktif"}):
+            raise HTTPException(400, "Penarikan hanya dapat dilakukan setelah seluruh pinjaman lunas")
+        if amt > n.get("savings", 0):
+            raise HTTPException(400, "Saldo tabungan tidak mencukupi")
+    inc = amt if typ == "setor" else -amt
+    await db.nasabah.update_one({"id": n["id"], "ws": u["ws"]}, {"$inc": {"savings": inc}})
+    bal = n.get("savings", 0) + inc
+    t = now()
+    tid = nid()
+    tx = {"id": tid, "ws": u["ws"], "receipt_no": f"TB-{t.strftime('%Y%m%d')}-{tid[:6].upper()}", "nasabah_id": n["id"],
+          "nasabah_name": n["name"], "phone": n.get("phone", ""), "type": typ, "amount": amt, "balance": bal, "ref": tid,
+          "note": body.note, "date": t.date().isoformat(), "time": t.strftime("%H:%M:%S"), "ts": t.isoformat(),
+          "petugas_name": u["name"]}
+    await db.savings_tx.insert_one(dict(tx))
+    await post_ledger(u, "penarikan_tabungan" if typ == "tarik" else "tabungan_setor", "out" if typ == "tarik" else "in",
+                      amt, f"{'Penarikan' if typ == 'tarik' else 'Setoran'} tabungan {tx['receipt_no']}", n, tid)
+    return tx
+
+
+@api.post("/savings/withdraw")
+async def withdraw(body: SavingIn, u=Depends(need("tabungan"))):
+    return await savings_move(u, body, "tarik")
+
+
+@api.post("/savings/deposit")
+async def deposit(body: SavingIn, u=Depends(need("tabungan"))):
+    return await savings_move(u, body, "setor")
+
+
+# ---------- staff modal ----------
+@api.get("/staff-modal")
+async def list_modal(u=Depends(need("modal_staff", "dasbor"))):
+    return await find("staff_modal", {"ws": u["ws"]}, [("ts", 1)])
+
+
+@api.post("/staff-modal")
+async def add_modal(body: ModalIn, u=Depends(need("modal_staff"))):
+    root_only(u)
+    p = await resolve_petugas(u, body.petugas_id)
+    t = now()
+    doc = {"id": nid(), "ws": u["ws"], "petugas_id": p["id"], "petugas_name": p["name"], "amount": round(body.amount),
+           "wilayah": body.wilayah, "date": body.date or t.date().isoformat(), "note": body.note, "ts": t.isoformat(),
+           "input_by": u["name"]}
+    await db.staff_modal.insert_one(dict(doc))
+    if body.wilayah:
+        await db.users.update_one({"id": p["id"], "ws": u["ws"]}, {"$set": {"wilayah": body.wilayah}})
+    await post_ledger(u, "modal", "in", doc["amount"], f"Modal staff untuk {p['name']}" + (f" — wilayah {body.wilayah}" if body.wilayah else ""),
+                      None, doc["id"], petugas=p)
+    return doc
+
+
+@api.put("/staff-modal/{mid}")
+async def edit_modal(mid: str, body: ModalIn, u=Depends(need("modal_staff"))):
+    root_only(u)
+    p = await resolve_petugas(u, body.petugas_id)
+    await db.staff_modal.update_one({"id": mid, "ws": u["ws"]}, {"$set": {
+        "petugas_id": p["id"], "petugas_name": p["name"], "amount": round(body.amount), "wilayah": body.wilayah,
+        "note": body.note, **({"date": body.date} if body.date else {})}})
+    if body.wilayah:
+        await db.users.update_one({"id": p["id"], "ws": u["ws"]}, {"$set": {"wilayah": body.wilayah}})
+    await db.ledger.update_one({"ws": u["ws"], "ref": mid, "type": "modal"}, {"$set": {
+        "amount": round(body.amount), "petugas_id": p["id"], "petugas_name": p["name"],
+        "description": f"Modal staff untuk {p['name']} (diedit)" + (f" — wilayah {body.wilayah}" if body.wilayah else "")}})
+    return {"ok": True}
+
+
+@api.delete("/staff-modal/{mid}")
+async def del_modal(mid: str, u=Depends(need("modal_staff"))):
+    root_only(u)
+    await db.staff_modal.delete_one({"id": mid, "ws": u["ws"]})
+    await db.ledger.delete_many({"ws": u["ws"], "ref": mid, "type": "modal"})
+    return {"ok": True}
+
+
+async def staff_balances(ws):
+    users = await find("users", {"ws": ws}, [("created_at", 1)], {"password_hash": 0, "menus": 0})
+    led = await find("ledger", {"ws": ws, "direction": {"$in": ["in", "out"]}}, proj={"petugas_id": 1, "direction": 1, "amount": 1, "type": 1})
+    modal = await find("staff_modal", {"ws": ws})
+    nas = await find("nasabah", {"ws": ws}, proj={"petugas_id": 1})
+    for us in users:
+        mine = [x for x in led if x["petugas_id"] == us["id"]]
+        us["modal"] = sum(m["amount"] for m in modal if m["petugas_id"] == us["id"])
+        us["masuk"] = sum(x["amount"] for x in mine if x["direction"] == "in" and x["type"] != "modal")
+        us["keluar"] = sum(x["amount"] for x in mine if x["direction"] == "out")
+        us["saldo"] = us["modal"] + us["masuk"] - us["keluar"]
+        us["total_nasabah"] = sum(1 for n in nas if n["petugas_id"] == us["id"])
+    return users
+
+
+@api.get("/staff-balances")
+async def get_staff_balances(u=Depends(current_user)):
+    return await staff_balances(u["ws"])
+
+
+# ---------- cashbond petugas ----------
+async def period_detail(ws, p):
+    usage = await find("cashbond_usage", {"ws": ws, "period_id": p["id"]}, [("ts", 1)])
+    run = p["modal"]
+    for r in usage:
+        run -= r["amount"]
+        r["sisa"] = run
+    p["usage"] = usage
+    p["used"] = p["modal"] - run
+    p["sisa"] = run
+    return p
+
+
+@api.get("/cashbond/periods")
+async def cb_periods(petugas_id: Optional[str] = None, u=Depends(need("cashbond_petugas", "cashbond_nasabah", "pinjaman"))):
+    q = {"ws": u["ws"]}
+    if not is_root(u):
+        q["petugas_id"] = u["id"]
+    elif petugas_id:
+        q["petugas_id"] = petugas_id
+    out = []
+    for p in await find("cashbond_periods", q, [("created_at", 1)]):
+        out.append(await period_detail(u["ws"], p))
+    return out
+
+
+@api.get("/cashbond/periods/{pid}")
+async def cb_period(pid: str, u=Depends(need("cashbond_petugas"))):
+    p = await one("cashbond_periods", {"id": pid, "ws": u["ws"]})
+    if not p:
+        raise HTTPException(404, "Periode tidak ditemukan")
+    return await period_detail(u["ws"], p)
+
+
+@api.post("/cashbond/setoran")
+async def cb_setoran(body: CashbondIn, u=Depends(need("cashbond_petugas"))):
+    root_only(u)
+    if body.amount <= 0:
+        raise HTTPException(400, "Jumlah harus lebih dari 0")
+    p = await resolve_petugas(u, body.petugas_id)
+    t = now()
+    per = await open_period(u["ws"], p["id"])
+    entry = {"amount": round(body.amount), "note": body.note, "date": t.date().isoformat(), "time": t.strftime("%H:%M:%S"),
+             "input_by": u["name"]}
+    if per:
+        await db.cashbond_periods.update_one({"id": per["id"]}, {"$inc": {"modal": entry["amount"]}, "$push": {"setoran": entry}})
+    else:
+        n = await db.cashbond_periods.count_documents({"ws": u["ws"], "petugas_id": p["id"]})
+        per = {"id": nid(), "ws": u["ws"], "petugas_id": p["id"], "petugas_name": p["name"], "period_no": n + 1,
+               "modal": entry["amount"], "setoran": [entry], "status": "open", "created_at": t.isoformat(),
+               "start_date": t.date().isoformat()}
+        await db.cashbond_periods.insert_one(dict(per))
+    await post_ledger(u, "cashbond_petugas", "info", entry["amount"],
+                      f"Setoran cashbond periode #{per['period_no']} untuk {p['name']}", None, per["id"], petugas=p)
+    return {"ok": True, "period_id": per["id"]}
+
+
+@api.post("/cashbond/periods/{pid}/confirm")
+async def cb_confirm(pid: str, u=Depends(need("cashbond_petugas"))):
+    root_only(u)
+    p = await one("cashbond_periods", {"id": pid, "ws": u["ws"]})
+    if not p or p["status"] != "open":
+        raise HTTPException(400, "Periode sudah dikonfirmasi")
+    p = await period_detail(u["ws"], p)
+    t = now()
+    await db.cashbond_periods.update_one({"id": pid}, {"$set": {"status": "confirmed", "confirmed_at": t.isoformat(),
+                                                                "confirmed_by": u["name"], "final_used": p["used"], "final_sisa": p["sisa"]}})
+    pet = await one("users", {"id": p["petugas_id"], "ws": u["ws"]}) or {"id": p["petugas_id"], "name": p["petugas_name"]}
+    await post_ledger(u, "cashbond_konfirmasi", "info", p["used"],
+                      f"Konfirmasi laporan cashbond periode #{p['period_no']} — terpakai, sisa Rp {p['sisa']:,.0f}".replace(",", "."),
+                      None, pid, petugas=pet)
+    return {"ok": True}
+
+
+# ---------- reports ----------
+async def ledger_report(ws, start, end, types=None, petugas_id=None, q=None):
+    check_range(start, end)
+    base = {"ws": ws}
+    if types:
+        base["type"] = {"$in": types.split(",")}
+    if petugas_id:
+        base["petugas_id"] = petugas_id
+    if q:
+        base["nasabah_name"] = {"$regex": q, "$options": "i"}
+    before = await find("ledger", {**base, "date": {"$lt": start}}, proj={"direction": 1, "amount": 1})
+    saldo_awal = sum(x["amount"] if x["direction"] == "in" else -x["amount"] if x["direction"] == "out" else 0 for x in before)
+    rows = await find("ledger", {**base, "date": {"$gte": start, "$lte": end}}, [("ts", 1)])
+    run = saldo_awal
+    tin = tout = 0
+    for r in rows:
+        if r["direction"] == "in":
+            run += r["amount"]
+            tin += r["amount"]
+        elif r["direction"] == "out":
+            run -= r["amount"]
+            tout += r["amount"]
+        r["saldo"] = run
+    return {"saldo_awal": saldo_awal, "rows": rows, "total_masuk": tin, "total_keluar": tout, "saldo_akhir": run,
+            "types": TYPE_LABEL}
+
+
+@api.get("/ledger")
+async def ledger(start: str, end: str, type: Optional[str] = None, petugas_id: Optional[str] = None, q: Optional[str] = None,
+                 u=Depends(need("laporan_keuangan", "dasbor"))):
+    return await ledger_report(u["ws"], start, end, type, petugas_id, q)
+
+
+@api.get("/reports/adm")
+async def report_adm(start: str, end: str, u=Depends(need("adm"))):
+    check_range(start, end)
+    rows = await find("ledger", {"ws": u["ws"], "type": "adm", "date": {"$gte": start, "$lte": end}}, [("ts", 1)])
+    run = 0
+    for r in rows:
+        run += r["amount"]
+        r["saldo"] = run
+    return {"rows": rows, "total": run}
+
+
+@api.get("/reports/petugas")
+async def report_petugas(start: str, end: str, petugas_id: Optional[str] = None, u=Depends(need("laporan_petugas"))):
+    check_range(start, end)
+    users = await staff_balances(u["ws"])
+    led = await find("ledger", {"ws": u["ws"], "date": {"$gte": start, "$lte": end}},
+                     proj={"petugas_id": 1, "direction": 1, "amount": 1})
+    for us in users:
+        mine = [x for x in led if x["petugas_id"] == us["id"]]
+        us["periode_masuk"] = sum(x["amount"] for x in mine if x["direction"] == "in")
+        us["periode_keluar"] = sum(x["amount"] for x in mine if x["direction"] == "out")
+        us["periode_transaksi"] = len(mine)
+    detail = await ledger_report(u["ws"], start, end, None, petugas_id) if petugas_id else None
+    return {"summary": users, "detail": detail}
+
+
+@api.get("/reports/storting")
+async def report_storting(start: str, end: str, petugas_id: Optional[str] = None, wilayah: Optional[str] = None,
+                          u=Depends(need("storting"))):
+    check_range(start, end)
+    d1, d2 = date.fromisoformat(start), date.fromisoformat(end)
+    users = await find("users", {"ws": u["ws"]}, [("created_at", 1)], {"password_hash": 0, "menus": 0})
+    loans = await find("loans", {"ws": u["ws"]})
+    nas = await find("nasabah", {"ws": u["ws"]}, proj={"petugas_id": 1, "wilayah": 1})
+    pays = await find("payments", {"ws": u["ws"], "date": {"$gte": start, "$lte": end}}, proj={"loan_id": 1, "amount": 1})
+    loan_pet = {ln["id"]: ln["petugas_id"] for ln in loans}
+    rows = []
+    for us in users:
+        if petugas_id and us["id"] != petugas_id:
+            continue
+        if wilayah and (us.get("wilayah") or "") != wilayah:
+            continue
+        mine = [ln for ln in loans if ln["petugas_id"] == us["id"]]
+        act = [ln for ln in mine if ln["status"] == "aktif"]
+        target = 0
+        for ln in mine:
+            if ln.get("lunas_via") == "topup":
+                continue
+            target += sum(ln["angsuran"] for x in schedule_dates(ln) if d1 <= x <= d2)
+        storting = sum(p["amount"] for p in pays if loan_pet.get(p["loan_id"]) == us["id"])
+        rows.append({"tanggal": f"{start} s/d {end}", "petugas_id": us["id"], "petugas_name": us["name"],
+                     "wilayah": us.get("wilayah", ""), "role": us["role"],
+                     "total_nasabah": sum(1 for n in nas if n["petugas_id"] == us["id"]),
+                     "total_pinjaman": sum(ln["pokok"] for ln in act), "total_sisa": sum(ln["sisa"] for ln in act),
+                     "target": target, "storting": storting,
+                     "kinerja": round(storting / target * 100, 1) if target else (100.0 if storting else 0.0)})
+    return {"rows": rows, "wilayah_list": sorted({x.get("wilayah") for x in users if x.get("wilayah")})}
+
+
+@api.get("/dashboard")
+async def dashboard(u=Depends(need("dasbor"))):
+    ws = u["ws"]
+    led = await find("ledger", {"ws": ws}, proj={"type": 1, "direction": 1, "amount": 1, "bunga_part": 1})
+    s = lambda t: sum(x["amount"] for x in led if x["type"] == t)
+    modal = s("modal")
+    kas = sum(x["amount"] if x["direction"] == "in" else -x["amount"] if x["direction"] == "out" else 0 for x in led)
+    loans = await find("loans", {"ws": ws}, proj={"kind": 1, "status": 1, "sisa": 1, "pokok": 1, "cair": 1})
+    act = [x for x in loans if x["status"] == "aktif"]
+    nas = await find("nasabah", {"ws": ws}, proj={"savings": 1})
+    periods = [await period_detail(ws, p) for p in await find("cashbond_periods", {"ws": ws})]
+    bunga = sum(x.get("bunga_part", 0) for x in led if x["type"] in ("angsuran", "pelunasan_cepat", "pelunasan_topup"))
+    adm, denda = s("adm"), s("denda")
+    masuk = sum(x["amount"] for x in led if x["direction"] == "in" and x["type"] != "modal")
+    keluar = sum(x["amount"] for x in led if x["direction"] == "out")
+    return {"modal_awal": modal, "saldo_kas": kas, "sisa_piutang": sum(x["sisa"] for x in act), "biaya_adm": adm,
+            "tabungan": sum(n.get("savings", 0) for n in nas), "tabungan_setor": s("tabungan_setor"),
+            "tabungan_tarik": s("penarikan_tabungan"),
+            "cashbond_nasabah": sum(x["pokok"] for x in loans if x["kind"] == "cashbond"),
+            "cashbond_nasabah_sisa": sum(x["sisa"] for x in act if x["kind"] == "cashbond"),
+            "cashbond_petugas_modal": sum(p["modal"] for p in periods),
+            "cashbond_petugas_sisa": sum(p["sisa"] for p in periods if p["status"] == "open"),
+            "cashbond_petugas_used": sum(p["used"] for p in periods),
+            "bunga": bunga, "denda": denda, "profit": adm + bunga + denda, "arus_masuk": masuk, "arus_keluar": keluar,
+            "pinjaman_aktif": len(act), "total_nasabah": len(nas), "staff": await staff_balances(ws)}
+
+
+@api.get("/owner")
+async def owner(u=Depends(need("owner"))):
+    nas = await nasabah_summary(u["ws"], await find("nasabah", {"ws": u["ws"]}, [("created_at", 1)]))
+    c = lambda st: sum(1 for n in nas if n["status"] == st)
+    return {"aktif": c("aktif"), "lunas": c("lunas"), "macet": c("macet"), "nonaktif": c("nonaktif"), "baru": c("baru"),
+            "cashbond": sum(1 for n in nas if n["has_cashbond"]), "topup": sum(1 for n in nas if n["has_topup"]),
+            "total": len(nas), "nasabah": nas, "updated_at": now().isoformat()}
+
+
+# ---------- settings ----------
+@api.get("/settings")
+async def read_settings(u=Depends(current_user)):
+    return await get_settings(u["ws"])
+
+
+@api.put("/settings")
+async def write_settings(body: SettingsIn, u=Depends(need("pengaturan"))):
+    root_only(u)
+    upd = {k: v for k, v in body.model_dump().items() if v is not None}
+    if upd.get("logo") and len(upd["logo"]) > 1_500_000:
+        raise HTTPException(400, "Ukuran logo terlalu besar (maks 1 MB)")
+    await get_settings(u["ws"])
+    await db.settings.update_one({"ws": u["ws"]}, {"$set": upd})
+    return await get_settings(u["ws"])
+
+
+@api.post("/settings/reset")
+async def reset_all(body: ConfirmIn, u=Depends(need("pengaturan"))):
+    root_only(u)
+    if body.confirm != "RESET":
+        raise HTTPException(400, "Ketik RESET untuk konfirmasi")
+    for c in DATA_COLS:
+        await db[c].delete_many({"ws": u["ws"]})
+    await db.login_history.delete_many({"ws": u["ws"]})
+    await db.settings.update_one({"ws": u["ws"]}, {"$set": DEFAULT_SETTINGS})
+    return {"ok": True}
+
+
+# ---------- workspaces (salinan proyek) ----------
+@api.get("/workspaces")
+async def list_ws(u=Depends(need("salinan"))):
+    rows = await find("workspaces", {"parent_ws": u["ws"]}, [("created_at", 1)])
+    for w in rows:
+        w["users"] = await db.users.count_documents({"ws": w["id"]})
+        w["nasabah"] = await db.nasabah.count_documents({"ws": w["id"]})
+        w["loans"] = await db.loans.count_documents({"ws": w["id"]})
+    return rows
+
+
+@api.post("/workspaces")
+async def create_ws(body: WorkspaceIn, u=Depends(need("salinan"))):
+    root_only(u)
+    code = body.access_code.strip()
+    if len(code) < 4:
+        raise HTTPException(400, "Kode akses minimal 4 karakter")
+    if await one("workspaces", {"access_code": code}):
+        raise HTTPException(400, "Kode akses sudah dipakai salinan lain")
+    if len(body.admin_password) < 6:
+        raise HTTPException(400, "Sandi admin minimal 6 karakter")
+    wid = "ws_" + nid()
+    t = now()
+    w = {"id": wid, "name": body.name, "access_code": code, "parent_ws": u["ws"], "created_by": u["name"],
+         "created_at": t.isoformat(), "copy_data": body.copy_data}
+    await db.workspaces.insert_one(dict(w))
+    src_settings = await get_settings(u["ws"])
+    await db.settings.insert_one({**{k: v for k, v in src_settings.items() if k != "ws"}, "ws": wid,
+                                  "nama_koperasi": src_settings["nama_koperasi"] if body.copy_data else body.name})
+    if body.copy_data:
+        for c in DATA_COLS + ["users"]:
+            docs = await find(c, {"ws": u["ws"]})
+            if docs:
+                await db[c].insert_many([{**d, "ws": wid} for d in docs])
+    email = body.admin_email.strip().lower()
+    ex = await one("users", {"ws": wid, "email": email})
+    if ex:
+        await db.users.update_one({"ws": wid, "id": ex["id"]}, {"$set": {
+            "role": "admin_utama", "password_hash": hash_pw(body.admin_password), "active": True}})
+    else:
+        if await db.users.count_documents({"ws": wid}) >= MAX_USERS:
+            await db.users.delete_one({"ws": wid, "role": {"$ne": "admin_utama"}})
+        await db.users.insert_one({"id": nid(), "ws": wid, "name": body.admin_name, "email": email,
+                                   "password_hash": hash_pw(body.admin_password), "role": "admin_utama", "wilayah": "",
+                                   "menus": MENUS, "active": True, "created_at": t.isoformat()})
+    return w
+
+
+@api.put("/workspaces/{wid}")
+async def update_ws(wid: str, body: CodeIn, u=Depends(current_user)):
+    root_only(u)
+    w = await one("workspaces", {"id": wid})
+    if not w or (w["parent_ws"] != u["ws"] and w["id"] != u["ws"]):
+        raise HTTPException(404, "Salinan tidak ditemukan")
+    code = body.access_code.strip()
+    if len(code) < 4:
+        raise HTTPException(400, "Kode akses minimal 4 karakter")
+    if await one("workspaces", {"access_code": code, "id": {"$ne": wid}}):
+        raise HTTPException(400, "Kode akses sudah dipakai salinan lain")
+    await db.workspaces.update_one({"id": wid}, {"$set": {"access_code": code, **({"name": body.name} if body.name else {})}})
+    return {"ok": True}
+
+
+@api.delete("/workspaces/{wid}")
+async def delete_ws(wid: str, u=Depends(need("salinan"))):
+    root_only(u)
+    w = await one("workspaces", {"id": wid, "parent_ws": u["ws"]})
+    if not w:
+        raise HTTPException(404, "Salinan tidak ditemukan")
+    for c in DATA_COLS + ["users", "settings", "login_history"]:
+        await db[c].delete_many({"ws": wid})
+    await db.workspaces.delete_one({"id": wid})
+    return {"ok": True}
+
+
+@api.get("/")
+async def root():
+    return {"app": "koperasi", "ok": True}
+
+
+app.include_router(api)
+app.add_middleware(CORSMiddleware, allow_credentials=False, allow_origins=os.environ.get('CORS_ORIGINS', '*').split(','),
+                   allow_methods=["*"], allow_headers=["*"])
+logging.basicConfig(level=logging.INFO)
+
+
+@app.on_event("startup")
+async def startup():
+    await db.users.create_index([("ws", 1), ("email", 1)], unique=True)
+    await db.ledger.create_index([("ws", 1), ("ts", 1)])
+    await db.loans.create_index([("ws", 1), ("id", 1)])
+    await db.login_attempts.create_index("identifier")
+    email = os.environ["ADMIN_EMAIL"].lower()
+    if not await one("users", {"ws": MAIN, "email": email}):
+        await db.users.insert_one({"id": nid(), "ws": MAIN, "name": os.environ.get("ADMIN_NAME", "Admin Utama"), "email": email,
+                                   "password_hash": hash_pw(os.environ["ADMIN_PASSWORD"]), "role": "admin_utama",
+                                   "wilayah": "", "menus": MENUS, "active": True, "created_at": now().isoformat()})
+    await get_settings(MAIN)
+
+
+@app.on_event("shutdown")
+async def shutdown():
+    client.close()

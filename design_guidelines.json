@@ -1,0 +1,112 @@
+{
+  "project_info": {
+    "name": "Koperasi Financial & Loan Management System",
+    "type": "Data-dense financial admin dashboard",
+    "language": "Indonesian (Bahasa Indonesia)",
+    "file_format": ".js / .jsx (JavaScript React)"
+  },
+  "visual_theme": {
+    "archetype": "High-Density Financial Command - Indonesian Koperasi Trust",
+    "color_palette": {
+      "primary": "Emerald Deep (#064E3B / HSL 162 84% 16%)",
+      "primary_hover": "Emerald Dark (#047857)",
+      "secondary": "Slate Charcoal (#1E293B)",
+      "accent_gold": "Warm Amber (#D97706)",
+      "background": "Light Neutral Grey (#F8FAFC)",
+      "surface_card": "#FFFFFF",
+      "sidebar_bg": "#0F172A",
+      "sidebar_text": "#E2E8F0",
+      "sidebar_active": "#059669",
+      "tag_colors": {
+        "merah": "bg-red-100 text-red-800 border-red-300",
+        "kuning": "bg-amber-100 text-amber-800 border-amber-300",
+        "biru": "bg-blue-100 text-blue-800 border-blue-300",
+        "abu-abu": "bg-slate-100 text-slate-700 border-slate-300",
+        "hitam": "bg-zinc-800 text-zinc-100 border-zinc-900",
+        "hijau": "bg-emerald-100 text-emerald-800 border-emerald-300"
+      }
+    },
+    "forbidden_colors": ["#7351B7", "#1B93A4"],
+    "forbidden_fonts": ["Space Grotesk", "Inter (for headings)"],
+    "typography": {
+      "heading_font": "Outfit / Plus Jakarta Sans",
+      "body_font": "DM Sans / System Sans",
+      "mono_font": "JetBrains Mono / Source Code Pro (for Rupiah currency & numbers)",
+      "heading_h1": "text-2xl font-bold tracking-tight text-slate-900",
+      "heading_h2": "text-xl font-semibold text-slate-900",
+      "heading_h3": "text-lg font-medium text-slate-800",
+      "body_text": "text-sm text-slate-600",
+      "currency_text": "font-mono font-semibold tracking-tight text-slate-900"
+    }
+  },
+  "menu_structure": [
+    "DASBOR",
+    "NASABAH",
+    "PENGAJUAN PINJAMAN",
+    "PEMBAYARAN",
+    "CASHBOND PETUGAS",
+    "CASHBOND NASABAH",
+    "TABUNGAN NASABAH",
+    "ADM",
+    "MODAL STAFF",
+    "STORTING",
+    "LAPORAN PETUGAS",
+    "LAPORAN KEUANGAN",
+    "USER",
+    "SALINAN PROYEK",
+    "OWNER",
+    "PENGATURAN"
+  ],
+  "layout_and_spacing": {
+    "sidebar_width": "w-64 fixed left-0 top-0 h-screen z-40 bg-slate-900 border-r border-slate-800",
+    "content_margin": "pl-64 pt-16 pr-6 pb-12 min-h-screen bg-slate-50",
+    "header_height": "h-16 fixed top-0 right-0 left-64 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200 px-6 flex items-center justify-between",
+    "grid_mode": "High Density Grid (MODE B)",
+    "kpi_grid": "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6",
+    "table_container": "bg-white rounded-lg border border-slate-200 shadow-sm overflow-hidden",
+    "table_density": "text-xs md:text-sm compact padding py-2.5 px-3 border-b border-slate-100"
+  },
+  "component_guidelines": {
+    "file_extension": "Use `.js` or `.jsx` for components in `src/components/` and `src/pages/`",
+    "data_testid_requirement": "MANDATORY on all buttons, links, inputs, selects, tables, modal actions, filters, tabs, status tags, balance displays.",
+    "rupiah_formatting": "Always format money using Indonesian standards: `Rp 1.000.000` (space after Rp, period separator for thousands). Use mono font (`font-mono`) for numerical alignment.",
+    "tables_and_reports": {
+      "ordering": "Oldest records on top, newest at bottom",
+      "totals_footer": "Always include sticky/bottom summary footer row with bold total balance (`Total Saldo`, `Total Pinjaman`, `Total Angsuran`)",
+      "date_filter": "Date range picker restricted to MAX 4 months selection"
+    },
+    "payments_page": {
+      "territory_filter": "Select officer territory (Wilayah)",
+      "due_bills": "Shows active due bills. When paid, item moves to bottom of table with paid status",
+      "color_tag_selector": "Dropdown selector for status tags (merah, kuning, biru, abu-abu, hitam, hijau)"
+    },
+    "dialogs_and_drawers": "Use Shadcn Dialog/Sheet with solid background (`bg-white`), explicit text hover states, clear validation feedback using Sonner toasts.",
+    "toast_notifications": "Use `sonner` via `toast.success()`, `toast.error()`."
+  },
+  "key_features_design_specs": {
+    "dasbor": "Clickable KPI cards filtering or navigating to detail menus, officer balance cards, loan collection progress bars.",
+    "nasabah": "Borrower directory with NIK, address, territory, total active loans, savings balance, quick action modals.",
+    "pengajuan_pinjaman": "Loan submission wizard/modal with calculations (daily/weekly/monthly installments, admin fee %, savings deduction, interest flat %, late fines preview).",
+    "pembayaran": "Territory bill sheet, color tag dropdowns, quick payoff (pelunasan dipercepat) calculator.",
+    "cashbond_petugas": "Officer cashbond logs, duration/periods, approval workflow & status confirmation.",
+    "cashbond_nasabah": "Customer cashbond tracking linked to borrower record.",
+    "tabungan_nasabah": "Savings deposit/withdrawal records with printable thermal/PDF receipt action.",
+    "adm": "Admin fee breakdown & collection reports.",
+    "modal_staff": "Staff capital records categorized by territory & real-time balance tracking.",
+    "storting": "Daily performance recap (rekap storting) per officer territory.",
+    "laporan_petugas": "Officer performance & daily collection audit reports.",
+    "laporan_keuangan": "Financial statements with date filter max 4 months, export to Excel/PDF/Word.",
+    "user": "User management with per-menu access matrix checkbox table (max 20 users limitation indicator).",
+    "salinan_proyek": "Workspace clones with access code security prompts.",
+    "owner": "Real-time owner dashboard summary, login audit logs, operational metrics.",
+    "pengaturan": "Cooperative name & logo uploader, operational schedule settings, danger zone (data reset with confirmation code)."
+  },
+  "instructions_to_main_agent": [
+    "Build clean React JavaScript (`.js`/`.jsx`) code.",
+    "Ensure UI is strictly in Bahasa Indonesia.",
+    "Strictly enforce the 16 menu structure in the sidebar in exact requested order.",
+    "Add `data-testid` attributes to EVERY interactive element and data total display.",
+    "Never use transparent backgrounds on headers, dropdowns, or modals.",
+    "Format all currency values as `Rp X.XXX.XXX` using mono font."
+  ]
+}
