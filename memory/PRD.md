@@ -36,6 +36,14 @@ Admin Utama (all access, all petugas), Admin / Petugas (menus assigned, see own/
 - Wilayah filter options auto-refresh (useWilayah hook, every 20s + on focus) in Storting, Laporan Keuangan, Laporan Petugas; Storting wilayah from Modal Staff entries, per-wilayah totals
 - Loan detail dialog: Excel/PDF/Word export for jadwal angsuran & riwayat pembayaran (with loan summary header)
 
+## Iteration 5 (2026-11-04)
+- Manual transaction date (tx_time contextvar) for loans, payments, payoff, savings, cashbond setoran, modal staff; future dates rejected; payments not before loan date
+- Pembayaran: all users see all active loans in scope, pay anytime/repeatedly, date range filter, kwitansi list with "angsuran ke X dari N"
+- Login without access code (auto workspace; chooser if same credentials in multiple)
+- Laporan Keuangan multi-select jenis transaksi
+- Loan detail full export (ringkasan + jadwal + pembayaran) Excel/PDF/Word
+- Tested iteration_4 (backend 18/19 → orphan nasabah fixed after; frontend overflow fixed)
+
 ## Backlog
 - P1: Cashbond-funded disbursement accounting option (currently reduces kas at disbursement; setoran is info-only)
 - P1: Dashboard card dialog date filter (currently current month)

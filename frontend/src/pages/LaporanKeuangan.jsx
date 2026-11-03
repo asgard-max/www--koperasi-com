@@ -53,11 +53,13 @@ export default function LaporanKeuangan() {
         <DateRange start={range[0]} end={range[1]} onChange={(a, b) => setRange([a, b])} testid="ledger-range" />
         <Field label="Jenis Transaksi">
           <Popover>
+            <div>
             <PopoverTrigger asChild>
               <Button variant="outline" className="w-64 justify-between bg-white font-normal" data-testid="ledger-type-filter">
                 <span className="truncate">{types.length ? `${types.length} jenis dipilih` : "Semua jenis"}</span><ChevronDown className="h-4 w-4" />
               </Button>
             </PopoverTrigger>
+            </div>
             <PopoverContent className="w-72 bg-white p-2 max-h-96 overflow-y-auto" align="start">
               <button className="text-xs text-emerald-700 font-semibold px-2 py-1 hover:underline" onClick={() => setTypes([])} data-testid="ledger-type-clear">Semua jenis (hapus pilihan)</button>
               {Object.entries(TYPES).map(([k, v]) => (

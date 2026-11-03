@@ -657,7 +657,13 @@ async def create_loan(body: LoanIn, u=Depends(need("pinjaman", "cashbond_nasabah
         if not nas:
             raise HTTPException(404, "Nasabah tidak ditemukan")
     elif body.new_nasabah:
+        tx_time(body.start_date)
         nas = await insert_nasabah(u, body.new_nasabah)
+        try:
+            return await create_loan_core(u, body, nas, body.kind)
+        except HTTPException:
+            await db.nasabah.delete_one({"id": nas["id"], "ws": u["ws"]})
+            raise
     else:
         raise HTTPException(400, "Pilih nasabah atau isi data nasabah baru")
     return await create_loan_core(u, body, nas, body.kind)
@@ -737,6 +743,8 @@ async def record_payment(u, ln, amount, denda, kind, note, when=None):
     if amount > ln["sisa"]:
         raise HTTPException(400, "Jumlah bayar melebihi sisa utang")
     t = tx_time(when)
+    if t.date().isoformat() < ln["date"]:
+        raise HTTPException(400, f"Tanggal pembayaran tidak boleh sebelum tanggal pinjaman ({ln['date']})")
     paid = ln["paid_total"] + amount
     a = ln["angsuran"] or 1
     ke_from = min(ln["tenor"], int(ln["paid_total"] // a) + 1)
@@ -864,10 +872,10 @@ async def savings_move(u, body: SavingIn, typ):
             raise HTTPException(400, "Penarikan hanya dapat dilakukan setelah seluruh pinjaman lunas")
         if amt > n.get("savings", 0):
             raise HTTPException(400, "Saldo tabungan tidak mencukupi")
+    t = tx_time(body.date)
     inc = amt if typ == "setor" else -amt
     await db.nasabah.update_one({"id": n["id"], "ws": u["ws"]}, {"$inc": {"savings": inc}})
     bal = n.get("savings", 0) + inc
-    t = tx_time(body.date)
     tid = nid()
     tx = {"id": tid, "ws": u["ws"], "receipt_no": f"TB-{t.strftime('%Y%m%d')}-{tid[:6].upper()}", "nasabah_id": n["id"],
           "nasabah_name": n["name"], "phone": n.get("phone", ""), "type": typ, "amount": amt, "balance": bal, "ref": tid,

@@ -1,0 +1,45 @@
+{
+  "summary": "Iteration 4: tested manual transaction dates (payments, payoff, loans, staff modal create/edit, savings, cashbond setoran), future/invalid date rejection, angsuran_ke (1, 2, '3-4', partial stays at 5), petugas unrestricted billing plus paying twice on the same day, billing range {rows, payments}, login without access code plus workspace chooser, ledger multi-type filter (profit+modal, adm+modal), and the full loan-detail export. New backend suite: 18 of 19 pass. I found and fixed 1 bug: a savings deposit with a future date returned 400 but still changed the balance. 1 minor backend bug is still open: a loan with new_nasabah and a future date leaves an orphan nasabah. Frontend: every requested flow works end to end. Remaining problems are a horizontal overflow in the loan detail dialog and a few small design points. All TEST workspaces were deleted; customer workspaces were not touched.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/savings/deposit|withdraw", "issue": "FIXED BY TESTER: savings_move ran $inc on nasabah.savings before tx_time() validated the date, so a future date returned 400 but the balance still changed (70000 -> 140000). Moved tx_time() above the update. Verified by test_22."},
+      {"endpoint": "POST /api/loans (new_nasabah + future start_date)", "issue": "create_loan calls insert_nasabah() before create_loan_core validates start_date with tx_time, so a 400 still leaves an orphan nasabah record (test_25 fails). Fix: validate the date (or call tx_time) before insert_nasabah. The same ordering applies when cashbond/pokok validation fails after the nasabah is inserted."},
+      {"endpoint": "POST /api/payments, /loans/{id}/payoff", "issue": "No check that a backdated payment date is on or after the loan start_date or the previous payment date. A payment can be dated before the loan was disbursed."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "LoanTable DetailDialog", "issue": "Dialog content overflows horizontally (scrollWidth 962 > clientWidth 766 at 1920px). The full-export PDF/Word buttons, the 'Sisa' and 'Denda/hari' cards and the schedule 'Status' column are clipped at the right edge; the user has to scroll sideways. Cause: DialogContent is a CSS grid and its child has min-width:auto, so the wide payments table stretches it. Fix: add min-w-0 to the inner 'space-y-4' div and wrap the tables in overflow-x-auto.", "selector": "[data-testid='loan-detail-dialog']", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Laporan Keuangan filters", "issues": ["The 'Jenis Transaksi' label sits inline to the left of the popover button instead of above it like the other Field labels (misaligned row)."]},
+      {"screen": "Loan detail > Riwayat Pembayaran", "issues": ["The 'Angsuran Ke' column shows only '1' instead of '1 dari 10', unlike the receipt and the kwitansi table."]},
+      {"screen": "Exports", "issues": ["Download filenames use the UTC date (e.g. ..._2026-11-03) while the Jakarta date was 2026-11-04. Probably toISOString(); use the local/Jakarta date."]},
+      {"screen": "Pay/Payoff dialogs", "issues": ["The date fields use the browser's native input type=date rather than the shadcn Calendar (works fine and max=today is set)."]},
+      {"screen": "Salinan/Pengaturan", "issues": ["Login no longer uses an access code, but creating or editing a workspace still requires 'Kode Akses (min 4)' and it is still shown in Pengaturan. Leftover UI; consider removing it or making it optional."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter4_txdate_login.py", "/app/backend/tests/ui_seed4.py", "/app/test_reports/pytest/pytest_iter4.xml"],
+  "action_items": [
+    "Validate the loan start_date before insert_nasabah in POST /api/loans to avoid orphan nasabah on 400",
+    "Fix horizontal overflow in the loan detail dialog (min-w-0 / overflow-x-auto)",
+    "Show 'X dari N' in the loan detail Riwayat Pembayaran 'Angsuran Ke' column",
+    "Optionally: reject payment dates earlier than the loan start_date; use the Jakarta date in export filenames; align the Jenis Transaksi label; drop the now-unused access_code requirement in Salinan",
+    "Update obsolete regression tests: test_isolation.py test_07/08/10/11 and test_koperasi.py test_bad_access_code/test_workspace_isolated/test_05/test_06 assume the old behaviour (billing returns a list, petugas same-day 400, access_code login). They now fail because the spec changed, not because of an app bug."
+  ],
+  "critical_code_review_comments": [
+    "TXT contextvar set in tx_time is request-task scoped (uvicorn spawns a task per request), so it does not leak between requests. OK.",
+    "Multi-workspace login: if one of several matches is inactive, the chooser still lists it and the user then gets 403. Acceptable, but consider filtering out inactive users from the choose list.",
+    "Brute-force identifier is ip:email; behind the ingress request.client.host is the proxy IP, so effectively it is per-email. Fine as lockout, but it can be used to lock out a known email.",
+    "edit_modal does not store 'time' on the staff_modal doc (only on the ledger). Minor inconsistency."
+  ],
+  "updated_files": ["/app/backend/server.py (savings_move: tx_time moved before balance $inc)", "/app/backend/tests/test_iter4_txdate_login.py", "/app/backend/tests/ui_seed4.py"],
+  "success_rate": {"backend": "95% (18/19 new tests; remaining failure is the minor orphan-nasabah bug)", "frontend": "95% (all requested flows work; one layout overflow)"},
+  "seed_data_creation": "TEST copy workspaces were created via POST /api/workspaces and deleted at the end (by both pytest teardown and ui_seed4.py cleanup). Only 'SAMILIS JAYA MANDIRI' remains besides main. The '8888' copy mentioned in iteration 3 was already gone before this run.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: cd /app/backend && REACT_APP_BACKEND_URL=... python -m pytest tests/test_iter4_txdate_login.py -n 0. UI seed: python tests/ui_seed4.py (TEST_UI4_A admin test_ui4root@x.com/Test@1234, who is also petugas in TEST_UI4_B so the chooser appears; test_ui4only@x.com/Test@1234 exists only in B; petugas test_ui4pet@x.com/Pet@1234 in A). Clean up with 'python tests/ui_seed4.py cleanup'. Routes: /pembayaran, /laporan-keuangan. Older suites contain assertions that are obsolete under the new spec (see action_items).",
+  "rca of the issue": "Savings future-date bug: savings_move incremented the balance before calling tx_time(), which raises 400 for future dates, so the balance changed even though the request failed. Fixed by moving tx_time() first. Orphan nasabah: the same pattern in create_loan, where insert_nasabah() runs before create_loan_core validates the date."
+}

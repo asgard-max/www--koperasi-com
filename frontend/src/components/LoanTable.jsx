@@ -43,7 +43,7 @@ const payCols = (onReceipt) => [
   { key: "_no", label: "No" },
   { key: "date", label: "Tanggal", text: (r) => `${fmtDate(r.date)} ${r.time}`, render: (r) => `${fmtDate(r.date)} ${r.time}` }, { key: "receipt_no", label: "No Kwitansi" },
   { key: "kind", label: "Jenis", text: (r) => (r.kind === "pelunasan_cepat" ? "Pelunasan Cepat" : "Angsuran"), render: (r) => (r.kind === "pelunasan_cepat" ? "Pelunasan Cepat" : "Angsuran") },
-  { key: "angsuran_ke", label: "Angsuran Ke", text: (r) => (r.angsuran_ke ? `${r.angsuran_ke} dari ${r.tenor}` : "-") },
+  { key: "angsuran_ke", label: "Angsuran Ke", text: (r) => (r.angsuran_ke ? `${r.angsuran_ke} dari ${r.tenor}` : "-"), render: (r) => (r.angsuran_ke ? `${r.angsuran_ke} dari ${r.tenor}` : "-") },
   { key: "amount", label: "Bayar", money: true }, { key: "denda", label: "Denda", money: true }, { key: "sisa_after", label: "Sisa", money: true },
   { key: "petugas_name", label: "Petugas" },
   { key: "x", label: "", noExport: true, render: (r) => <Button size="sm" variant="ghost" onClick={() => onReceipt(paymentReceipt(r))} data-testid={`payment-receipt-${r.id}`}><ReceiptIcon className="h-4 w-4" /></Button> },
@@ -69,7 +69,7 @@ export const DetailDialog = ({ loan, onClose, onReceipt }) => (
     <DialogContent className="bg-white max-w-3xl max-h-[90vh] overflow-y-auto" data-testid="loan-detail-dialog">
       <DialogHeader><DialogTitle className="font-heading">Detail {KIND_LABEL[loan?.kind]} — {loan?.nasabah_name}</DialogTitle></DialogHeader>
       {loan && (
-        <div className="space-y-4">
+        <div className="space-y-4 min-w-0">
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-emerald-50 border border-emerald-200 p-2.5">
             <span className="text-xs font-bold uppercase text-emerald-800">Unduh detail lengkap (ringkasan + jadwal + pembayaran)</span>
             <ExportBar title={`Detail Pinjaman ${loan.nasabah_name}`} subtitle={loanInfo(loan)} sections={fullSections(loan, onReceipt)} testid="loan-full-export" />

@@ -3,7 +3,7 @@ import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import { Document, Packer, Paragraph, Table, TableRow, TableCell, TextRun, WidthType, PageOrientation } from "docx";
 import { saveAs } from "file-saver";
-import { rp } from "./api";
+import { rp, todayStr } from "./api";
 
 const cellText = (c, r, i) => {
   if (c.key === "_no") return String(i + 1);
@@ -28,7 +28,7 @@ export function buildMatrix({ columns, rows, footer }) {
   return { head, body, foot };
 }
 
-const fileName = (title, ext) => `${title.replace(/[^a-z0-9]+/gi, "_")}_${new Date().toISOString().slice(0, 10)}.${ext}`;
+const fileName = (title, ext) => `${title.replace(/[^a-z0-9]+/gi, "_")}_${todayStr()}.${ext}`;
 
 export async function exportReport(fmt, { title, subtitle = "", koperasi = "", sections, ...rest }) {
   const secs = (sections || [rest]).map((s) => ({ title: s.title, ...buildMatrix(s) }));
