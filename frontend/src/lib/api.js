@@ -35,11 +35,8 @@ export const rp = (n) => {
 
 const pad = (n) => String(n).padStart(2, "0");
 export const dateStr = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-export const todayStr = () => dateStr(new Date());
-export const monthStartStr = () => {
-  const d = new Date();
-  return dateStr(new Date(d.getFullYear(), d.getMonth(), 1));
-};
+export const todayStr = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date());
+export const monthStartStr = () => `${todayStr().slice(0, 8)}01`;
 export const fmtDate = (s) => (s ? s.slice(0, 10).split("-").reverse().join("/") : "-");
 export const fmtTs = (s) => (s ? `${fmtDate(s)} ${s.slice(11, 19)}` : "-");
 

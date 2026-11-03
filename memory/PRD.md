@@ -1,0 +1,25 @@
+# PRD — Sistem Koperasi Simpan Pinjam
+
+## Original problem statement
+Buatkan rancangan sistem aplikasi dan struktur basis data untuk koperasi yang mencatat transaksi keuangan harian, mingguan serta bulanan (peminjam, pinjaman, biaya adm, potongan tabungan, angsuran harian/mingguan/bulanan, denda, bunga), pinjaman baru langsung tanpa menu nasabah, pembayaran per wilayah petugas (lunas pindah ke bawah), modal staff + wilayah, saldo modal real-time, pelunasan cepat, top up, cashbond petugas per periode dengan konfirmasi, cashbond nasabah, kode warna, kwitansi cetak + WhatsApp, dasbor kartu klik, laporan keuangan lengkap, penarikan tabungan, menu ADM, salinan proyek dengan kode akses, format Rupiah, ekspor Excel/PDF/Word, rentang tanggal maks 4 bulan, laporan petugas, storting, owner (aktif/lunas/macet/nonaktif/cashbond/top up), riwayat login, satu database, login email+sandi, manajemen user & akses menu (maks 20), logo & nama koperasi, jadwal operasional, reset data. Urutan menu: DASBOR, NASABAH, PENGAJUAN PINJAMAN, PEMBAYARAN, CASHBOND PETUGAS, CASHBOND NASABAH, TABUNGAN NASABAH, ADM, MODAL STAFF, STORTING, LAPORAN PETUGAS, LAPORAN KEUANGAN, USER, SALINAN PROYEK, OWNER, PENGATURAN.
+
+User choices: bunga flat dari pokok; denda nominal tetap/hari; kwitansi WA = unduh PDF lalu lampirkan manual; admin utama "asgardbarata" (sarahhafia16@gmail.com).
+
+## Architecture
+- FastAPI (/app/backend/server.py) + MongoDB, JWT Bearer auth (bcrypt). All docs carry `ws` (workspace) for Salinan Proyek isolation; main ws = "main".
+- Collections: users, login_history, settings, workspaces, nasabah, loans (kind pinjaman/topup/cashbond), payments, ledger (single source of truth for all money movement, direction in/out/info), savings_tx, staff_modal, cashbond_periods, cashbond_usage.
+- React frontend, 16 pages, export via xlsx/jspdf/docx, receipts via jspdf.
+
+## User personas
+Admin Utama (all access, all petugas), Admin / Petugas (menus assigned, see own/wilayah nasabah), Owner view.
+
+## Implemented (2026-11-03)
+- All 16 menus & flows above; nasabah status auto (macet = underpaid, nonaktif = ≥20 missed installments)
+- Ledger rows attributed to nasabah's petugas (saldo petugas), with input_by + time on each entry
+- Loan scope checks for non-admin-utama; denda validation; storting counts angsuran only
+- Tested E2E by testing agent (iteration_1): backend 20/20, frontend ~95%; follow-up fixes applied
+
+## Backlog
+- P1: Cashbond-funded disbursement accounting option (currently reduces kas at disbursement; setoran is info-only)
+- P1: Dashboard card dialog date filter (currently current month)
+- P2: shadcn calendar date pickers, holiday skip for daily schedules

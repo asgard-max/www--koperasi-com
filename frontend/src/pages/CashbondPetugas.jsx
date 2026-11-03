@@ -64,7 +64,7 @@ export default function CashbondPetugas() {
         <div className="w-56 mb-3"><NSelect value={pid} onChange={setPid} testid="cashbond-filter-petugas"><option value="">Semua petugas</option>{users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</NSelect></div>
       )}
       <DataTable testid="cashbond-periods-table" columns={columns} rows={rows} footer={[{ label: "Total", cells: { modal: sum("modal"), used: sum("used"), sisa: sum("sisa") } }]} />
-      <p className="text-xs text-slate-500 mt-2">Sisa saldo = modal cashbond − total dana yang dicairkan ke nasabah. Total semua sisa: {rp(sum("sisa"))}</p>
+      <p className="text-xs text-slate-500 mt-2">Sisa saldo = modal cashbond − total dana yang dicairkan ke nasabah. Total sisa periode berjalan: {rp(rows.filter((r) => r.status === "open").reduce((s, r) => s + r.sisa, 0))}</p>
     </div>
   );
 }

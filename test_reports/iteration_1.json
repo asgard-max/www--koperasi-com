@@ -1,0 +1,53 @@
+{
+  "summary": "First full E2E run of Koperasi app. Backend: 20 pytest tests (auth, users/menus, login history, modal staff CRUD, loan with inline new nasabah, schedule, billing scope, payment + duplicate rejection, underpayment->macet, top up math, pelunasan cepat, savings withdraw rules, cashbond periods #1/#2 + source cashbond, ledger/adm/petugas/storting/owner/dashboard, 4-month range 400, op schedule 403, reset in copy, workspace code edit) - all pass. Frontend: Playwright covered login (wrong pw error), 16 menus in order, 8 dashboard cards open dialog, Salinan create/edit code/login via code/delete with HAPUS, User create petugas with 3 menus + wilayah, petugas sees only permitted menus, Modal Staff add/edit/delete + Excel/PDF/Word downloads, Pinjaman with new nasabah (preview Rp 120.000 angsuran / Rp 900.000 cair, confirm dialog), Nasabah edit, Pembayaran (petugas scope, admin petugas filter, paid row moves to bottom & disabled, receipt with Cetak/PDF/WA -> wa.me opens), Daftar Pinjaman detail/payoff (LUNAS stamp)/top up (color required, base = new pokok - old sisa), Cashbond Petugas/Nasabah/detail page/confirm/period #2, Tabungan deposit/withdraw rules + receipt, ADM, Laporan Keuangan (oldest first, running saldo, footer, type filter, >4 months toast), Laporan Petugas, Storting (wilayah filter, kinerja %), Owner counts, Pengaturan name/logo/op schedule block/disable/RESET (only in copy). All test data was created inside TEST_ copy workspaces which were deleted; main workspace verified clean (1 user, 0 data, op schedule disabled, default settings).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/loans/{lid}/payoff, POST /api/payments, GET /api/loans/{lid}", "issue": "No scope check for non-root users: a petugas with 'pembayaran' menu successfully paid off (200) a loan of a nasabah belonging to another petugas/admin (IDOR). get_loan also returns any loan by id. Apply scope_q(u) when fetching loan for non-root."},
+      {"endpoint": "POST /api/loans (+topup) ledger attribution", "issue": "post_ledger uses petugas=u (the inputting user) for pencairan/adm/tabungan rows, not the nasabah's petugas. When admin creates a loan for petugas's nasabah, admin's saldo goes negative (Laporan Petugas showed TEST_UIAdmin -Rp 3.653.000) while petugas saldo is not reduced; contradicts Modal Staff text 'berkurang dari pencairan/top up'. Payments are attributed to payer user too. Decide: attribute to nas['petugas_id']."},
+      {"endpoint": "POST /api/loans source=cashbond", "issue": "Loan funded via 'Potong Cashbond Petugas' still posts an 'out' pencairan ledger row that reduces Saldo Kas, while cashbond setoran is 'info' (never added to kas). Kas is reduced for money that came from cashbond - verify intended accounting."},
+      {"endpoint": "POST /api/payments", "issue": "denda not validated (negative denda accepted by model; would post negative ledger row). Add denda >= 0 validation. Same-day duplicate check not atomic (race on double-click)."},
+      {"endpoint": "GET /api/loans", "issue": "No menu permission dependency (only current_user); any logged-in user can list loans within scope."},
+      {"endpoint": "GET /api/reports/storting", "issue": "storting sums all payments incl. pelunasan_cepat -> kinerja showed 223.3% (target Rp 300.000 vs storting Rp 670.000). Confirm whether pelunasan cepat should count."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Pengaturan", "issue": "Typing a new Nama Koperasi and then uploading a logo (before clicking Simpan) wipes the typed name: onLogo calls save({logo}) -> reload() -> useEffect setF(settings) overwrites unsaved fields. Name save alone works and updates sidebar.", "selector": "[data-testid='settings-logo-input']", "priority": "LOW"},
+      {"component": "Top Up dialog (LoanForm mode=topup)", "issue": "Top up form does not prefill bunga %, frequency, tenor from the previous loan (defaults 0%/harian/1) - easy to create a 0% top-up by mistake.", "selector": "[data-testid='topup-dialog']", "priority": "LOW"}
+    ],
+    "integration_issues": [
+      {"flow": "Dashboard card dialog", "issue": "Card values are all-time totals but dialog lists only current month ledger (monthStartStr..todayStr); no error handling/loading state in open().", "affected_selectors": ["[data-testid='dash-card-dialog']"]},
+      {"flow": "Cashbond Petugas list", "issue": "Footer 'Total semua sisa' includes sisa of already-confirmed periods (Rp 3.200.000) while dashboard 'Sisa aktif' counts only open periods (Rp 1.000.000) - inconsistent.", "affected_selectors": ["[data-testid='cashbond-periods-table']"]}
+    ],
+    "design_issues": [
+      {"screen": "All date inputs", "issues": ["Native browser date pickers (input type=date) used instead of shadcn Calendar (LoanForm, DateRange, Pembayaran, ModalStaff, Pengaturan)."]},
+      {"screen": "Global", "issues": ["Frontend todayStr()/monthStartStr() use device local timezone, backend uses Asia/Jakarta - Pembayaran 'isToday' / default date can mismatch for users outside WIB.", "Toasts (top-right) overlap header user name/logout area for a few seconds."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_koperasi.py", "/app/backend/tests/ui_seed.py", "/app/test_reports/pytest/pytest_results.xml"],
+  "action_items": [
+    "Add scope check (scope_q) for non-root users in payoff/payments/get_loan to prevent paying/viewing loans outside own nasabah/wilayah",
+    "Decide ledger petugas attribution for pencairan/adm/tabungan (nasabah's petugas vs input user) so Modal Staff / Laporan Petugas saldo is correct",
+    "Review kas accounting for loans sourced from cashbond petugas",
+    "Validate denda >= 0 in PayIn/PayoffIn",
+    "Pengaturan: don't overwrite unsaved form fields on logo upload (merge only logo into f)",
+    "Prefill top-up form from previous loan terms",
+    "Optional: replace native date inputs with shadcn Calendar; use Asia/Jakarta for frontend today"
+  ],
+  "critical_code_review_comments": [
+    "server.py is 1215 lines - split into routers (auth, loans, payments, cashbond, reports, workspaces)",
+    "Login brute-force identifier uses request.client.host (ingress IP) - effectively per email+ws; fine but X-Forwarded-For would be more accurate",
+    "Auth: bcrypt $2b$ hashes verified; lockout after 5 fails -> 429 verified; seed only creates admin if missing (does not reset password). Bearer token in localStorage (not httpOnly cookies) by design; CORS allow_credentials=False with '*' is consistent with bearer auth",
+    "update_ws uses current_user instead of need('salinan') (root_only still enforced)",
+    "staff_balances/dashboard load full ledger into memory per request - will degrade with data growth; use aggregation"
+  ],
+  "updated_files": ["/app/backend/tests/test_koperasi.py", "/app/backend/tests/ui_seed.py"],
+  "success_rate": {"backend": "100% (20/20 tests) - with minor logic/security issues listed", "frontend": "~95% - all requested flows work; 2 low-priority UI bugs"},
+  "test_credentials": "Admin utama sarahhafia16@gmail.com / Asgard@2026 (from /app/memory/test_credentials.md) - works",
+  "seed_data_creation": "None left behind. Tests create a TEST copy workspace (code TEST<hex>) and delete it in teardown; UI tests used workspace TESTUI02 (deleted via UI). Main workspace verified empty.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run backend tests with: cd /app/backend && REACT_APP_BACKEND_URL=... python -m pytest tests/test_koperasi.py -n 0 (pytest.ini enables xdist; module fixture needs -n 0). All flows run inside a temporary copy workspace so main stays clean. Petugas option labels in selects are 'Name — Wilayah'. Selects are native <select> (use select_option). Server clock date was 2026-11-03 WIB during this run.",
+  "rca of the issue": "IDOR: payoff()/pay() fetch loan by {id, ws} only, no scope_q filter for non-root. Ledger attribution: post_ledger(petugas=None) defaults to input user u. Settings name loss: Pengaturan onLogo -> save -> reload -> useEffect([settings]) setF(settings)."
+}

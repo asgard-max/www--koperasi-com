@@ -76,7 +76,7 @@ export default function LoanForm({ mode = "pinjaman", prev, onDone }) {
   const [periods, setPeriods] = useState([]);
   const [isNew, setIsNew] = useState(true);
   const [nb, setNb] = useState(blankNb);
-  const [f, setF] = useState(blank(mode, user.id));
+  const [f, setF] = useState(() => (prev ? { ...blank(mode, user.id), bunga_pct: prev.bunga_pct, frequency: prev.frequency, tenor: prev.tenor, adm_mode: prev.adm_mode, adm_value: prev.adm_value, tab_mode: prev.tab_mode, tab_value: prev.tab_value, denda_per_hari: prev.denda_per_hari } : blank(mode, user.id)));
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const set = (k) => (v) => setF((s) => ({ ...s, [k]: v }));

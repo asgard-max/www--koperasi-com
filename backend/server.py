@@ -149,6 +149,17 @@ def scope_q(u):
     return {"$or": ors}
 
 
+async def scoped_loan(u, lid):
+    ln = await one("loans", {"id": lid, "ws": u["ws"], **scope_q(u)})
+    if not ln:
+        raise HTTPException(404, "Pinjaman tidak ditemukan")
+    return ln
+
+
+def owner_of(rec):
+    return {"id": rec["petugas_id"], "name": rec["petugas_name"]}
+
+
 async def post_ledger(u, type_, direction, amount, desc, nasabah=None, ref=None, petugas=None, extra=None):
     t = now()
     p = petugas or u
@@ -551,6 +562,7 @@ async def create_loan_core(u, body: LoanIn, nas, kind, prev=None):
         if cair > sisa_cb:
             raise HTTPException(400, f"Saldo cashbond tidak cukup (sisa Rp {sisa_cb:,.0f})".replace(",", "."))
     t = now()
+    pet = owner_of(nas)
     loan = {"id": nid(), "ws": u["ws"], "kind": kind, "nasabah_id": nas["id"], "nasabah_name": nas["name"],
             "phone": nas.get("phone", ""), "wilayah": nas.get("wilayah", ""), "petugas_id": nas["petugas_id"],
             "petugas_name": nas["petugas_name"], "pokok": P, "bunga_pct": body.bunga_pct, "total_bunga": total_bunga,
@@ -570,13 +582,13 @@ async def create_loan_core(u, body: LoanIn, nas, kind, prev=None):
             "status": "lunas", "lunas_via": "topup", "paid_total": prev["total_utang"], "sisa": 0, "lunas_at": t.isoformat()}})
         bp = round(sisa_lama * prev["total_bunga"] / prev["total_utang"]) if prev["total_utang"] else 0
         await post_ledger(u, "pelunasan_topup", "in", sisa_lama, f"Pelunasan sisa utang lama via top up", nas, prev["id"],
-                          extra={"bunga_part": bp, "loan_id": prev["id"]})
+                          petugas=pet, extra={"bunga_part": bp, "loan_id": prev["id"]})
     await post_ledger(u, label, "out", P, f"{TYPE_LABEL[label]} {body.tenor}x {body.frequency}{src}", nas, loan["id"],
-                      extra={"loan_id": loan["id"], "color": body.color})
+                      petugas=pet, extra={"loan_id": loan["id"], "color": body.color})
     if adm:
         rate = f"{body.adm_value:g}%" if body.adm_mode == "persen" else "nominal"
         await post_ledger(u, "adm", "in", adm, f"Biaya adm {rate} dari Rp {base:,.0f}".replace(",", "."), nas, loan["id"],
-                          extra={"loan_id": loan["id"], "pokok": P, "base": base, "rate": rate, "kind": kind})
+                          petugas=pet, extra={"loan_id": loan["id"], "pokok": P, "base": base, "rate": rate, "kind": kind})
     if tab:
         await db.nasabah.update_one({"id": nas["id"], "ws": u["ws"]}, {"$inc": {"savings": tab}})
         n2 = await one("nasabah", {"id": nas["id"], "ws": u["ws"]})
@@ -585,7 +597,7 @@ async def create_loan_core(u, body: LoanIn, nas, kind, prev=None):
                                         "note": "Potongan tabungan pencairan", "date": t.date().isoformat(),
                                         "time": t.strftime("%H:%M:%S"), "ts": t.isoformat(), "petugas_name": u["name"]})
         await post_ledger(u, "tabungan_setor", "in", tab, "Potongan tabungan dari pencairan", nas, loan["id"],
-                          extra={"loan_id": loan["id"]})
+                          petugas=pet, extra={"loan_id": loan["id"]})
     if period:
         await db.cashbond_usage.insert_one({"id": nid(), "ws": u["ws"], "period_id": period["id"], "loan_id": loan["id"],
                                             "nasabah_name": nas["name"], "kind": kind, "amount": cair,
@@ -613,15 +625,15 @@ async def create_loan(body: LoanIn, u=Depends(need("pinjaman", "cashbond_nasabah
 @api.post("/loans/{lid}/topup")
 async def topup(lid: str, body: LoanIn, u=Depends(need("pinjaman"))):
     await check_op(u)
-    prev = await one("loans", {"id": lid, "ws": u["ws"]})
-    if not prev or prev["status"] != "aktif":
+    prev = await scoped_loan(u, lid)
+    if prev["status"] != "aktif":
         raise HTTPException(400, "Pinjaman tidak aktif")
     nas = await one("nasabah", {"id": prev["nasabah_id"], "ws": u["ws"]})
     return await create_loan_core(u, body, nas, "topup", prev)
 
 
 @api.get("/loans")
-async def list_loans(kind: Optional[str] = None, status: Optional[str] = None, u=Depends(current_user)):
+async def list_loans(kind: Optional[str] = None, status: Optional[str] = None, u=Depends(need("pinjaman", "cashbond_nasabah", "pembayaran"))):
     q = {"ws": u["ws"], **scope_q(u)}
     if kind:
         q["kind"] = {"$in": kind.split(",")}
@@ -635,9 +647,7 @@ async def list_loans(kind: Optional[str] = None, status: Optional[str] = None, u
 
 @api.get("/loans/{lid}")
 async def get_loan(lid: str, u=Depends(current_user)):
-    ln = await one("loans", {"id": lid, "ws": u["ws"]})
-    if not ln:
-        raise HTTPException(404, "Pinjaman tidak ditemukan")
+    ln = await scoped_loan(u, lid)
     dues = schedule_dates(ln)
     sched, cum = [], 0
     for i, d in enumerate(dues):
@@ -679,6 +689,8 @@ async def delete_loan(lid: str, u=Depends(need("pinjaman"))):
 # ---------- payments ----------
 async def record_payment(u, ln, amount, denda, kind, note):
     amount = round(amount)
+    if denda < 0:
+        raise HTTPException(400, "Denda tidak boleh negatif")
     if amount <= 0:
         raise HTTPException(400, "Jumlah bayar harus lebih dari 0")
     if amount > ln["sisa"]:
@@ -703,19 +715,21 @@ async def record_payment(u, ln, amount, denda, kind, note):
            "date": t.date().isoformat(), "time": t.strftime("%H:%M:%S"), "ts": t.isoformat()}
     await db.payments.insert_one(dict(pay))
     nas = {"id": ln["nasabah_id"], "name": ln["nasabah_name"]}
+    pet = owner_of(ln)
     typ = "pelunasan_cepat" if kind == "pelunasan_cepat" else "angsuran"
     await post_ledger(u, typ, "in", amount, f"{TYPE_LABEL[typ]} {pay['receipt_no']}" + (" — LUNAS" if pay["lunas"] else ""),
-                      nas, pid, extra={"bunga_part": bp, "loan_id": ln["id"]})
+                      nas, pid, petugas=pet, extra={"bunga_part": bp, "loan_id": ln["id"]})
     if denda > 0:
-        await post_ledger(u, "denda", "in", denda, f"Denda keterlambatan {pay['receipt_no']}", nas, pid, extra={"loan_id": ln["id"]})
+        await post_ledger(u, "denda", "in", denda, f"Denda keterlambatan {pay['receipt_no']}", nas, pid, petugas=pet,
+                          extra={"loan_id": ln["id"]})
     return pay
 
 
 @api.post("/payments")
 async def pay(body: PayIn, u=Depends(need("pembayaran"))):
     await check_op(u)
-    ln = await one("loans", {"id": body.loan_id, "ws": u["ws"]})
-    if not ln or ln["status"] != "aktif":
+    ln = await scoped_loan(u, body.loan_id)
+    if ln["status"] != "aktif":
         raise HTTPException(400, "Pinjaman tidak aktif")
     if await one("payments", {"ws": u["ws"], "loan_id": ln["id"], "date": today(), "kind": "angsuran"}):
         raise HTTPException(400, "Angsuran hari ini sudah dikonfirmasi")
@@ -725,8 +739,8 @@ async def pay(body: PayIn, u=Depends(need("pembayaran"))):
 @api.post("/loans/{lid}/payoff")
 async def payoff(lid: str, body: PayoffIn, u=Depends(need("pinjaman", "pembayaran"))):
     await check_op(u)
-    ln = await one("loans", {"id": lid, "ws": u["ws"]})
-    if not ln or ln["status"] != "aktif":
+    ln = await scoped_loan(u, lid)
+    if ln["status"] != "aktif":
         raise HTTPException(400, "Pinjaman tidak aktif")
     return await record_payment(u, ln, ln["sisa"], body.denda, "pelunasan_cepat", body.note)
 
@@ -800,7 +814,7 @@ async def savings_move(u, body: SavingIn, typ):
           "petugas_name": u["name"]}
     await db.savings_tx.insert_one(dict(tx))
     await post_ledger(u, "penarikan_tabungan" if typ == "tarik" else "tabungan_setor", "out" if typ == "tarik" else "in",
-                      amt, f"{'Penarikan' if typ == 'tarik' else 'Setoran'} tabungan {tx['receipt_no']}", n, tid)
+                      amt, f"{'Penarikan' if typ == 'tarik' else 'Setoran'} tabungan {tx['receipt_no']}", n, tid, petugas=owner_of(n))
     return tx
 
 
@@ -1020,7 +1034,8 @@ async def report_storting(start: str, end: str, petugas_id: Optional[str] = None
     users = await find("users", {"ws": u["ws"]}, [("created_at", 1)], {"password_hash": 0, "menus": 0})
     loans = await find("loans", {"ws": u["ws"]})
     nas = await find("nasabah", {"ws": u["ws"]}, proj={"petugas_id": 1, "wilayah": 1})
-    pays = await find("payments", {"ws": u["ws"], "date": {"$gte": start, "$lte": end}}, proj={"loan_id": 1, "amount": 1})
+    pays = await find("payments", {"ws": u["ws"], "kind": "angsuran", "date": {"$gte": start, "$lte": end}},
+                      proj={"loan_id": 1, "amount": 1})
     loan_pet = {ln["id"]: ln["petugas_id"] for ln in loans}
     rows = []
     for us in users:

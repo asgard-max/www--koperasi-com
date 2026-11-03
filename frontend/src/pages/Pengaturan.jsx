@@ -50,7 +50,7 @@ export default function Pengaturan() {
     if (!file) return;
     const logo = await resizeImage(file);
     setF({ ...f, logo });
-    save({ logo });
+    save({ logo, nama_koperasi: f.nama_koperasi, alamat: f.alamat, telepon: f.telepon });
   };
   const saveCode = async () => {
     try {

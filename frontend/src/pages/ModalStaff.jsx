@@ -70,7 +70,7 @@ export default function ModalStaff() {
 
   return (
     <div>
-      <PageHeader title="Modal Staff" subtitle="Tetapkan nominal modal dan wilayah kerja untuk setiap petugas. Saldo bertambah dari angsuran dan berkurang dari pencairan/top up secara otomatis." />
+      <PageHeader title="Modal Staff" subtitle="Tetapkan nominal modal dan wilayah kerja untuk setiap petugas. Saldo bertambah dari angsuran nasabah kelolaannya dan berkurang dari pencairan/top up secara otomatis." />
       {isRoot && (
         <Panel title={f.id ? "Edit Modal" : "Input Modal Petugas"} className="mb-5">
           <div className="grid sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
