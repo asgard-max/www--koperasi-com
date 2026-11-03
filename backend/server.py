@@ -92,6 +92,9 @@ async def current_user(request: Request):
     u = await db.users.find_one({"id": p["sub"], "ws": p["ws"]}, {"_id": 0, "password_hash": 0})
     if not u or not u.get("active", True):
         raise HTTPException(401, "Akun tidak aktif")
+    wl = set(await db.staff_modal.distinct("wilayah", {"ws": u["ws"], "petugas_id": u["id"]}))
+    wl.add(u.get("wilayah") or "")
+    u["wilayahs"] = sorted(w for w in wl if w)
     return u
 
 
@@ -144,8 +147,8 @@ def scope_q(u):
     if is_root(u):
         return {}
     ors = [{"petugas_id": u["id"]}]
-    if u.get("wilayah"):
-        ors.append({"wilayah": u["wilayah"]})
+    if u.get("wilayahs"):
+        ors.append({"wilayah": {"$in": u["wilayahs"]}})
     return {"$or": ors}
 
 
@@ -153,8 +156,8 @@ def ledger_scope(u):
     if is_root(u):
         return {}
     ors = [{"petugas_id": u["id"]}, {"input_by_id": u["id"]}]
-    if u.get("wilayah"):
-        ors.append({"wilayah": u["wilayah"]})
+    if u.get("wilayahs"):
+        ors.append({"wilayah": {"$in": u["wilayahs"]}})
     return {"$or": ors}
 
 
@@ -881,7 +884,7 @@ async def add_modal(body: ModalIn, u=Depends(need("modal_staff"))):
            "wilayah": body.wilayah, "date": body.date or t.date().isoformat(), "note": body.note, "ts": t.isoformat(),
            "input_by": u["name"]}
     await db.staff_modal.insert_one(dict(doc))
-    if body.wilayah:
+    if body.wilayah and not p.get("wilayah"):
         await db.users.update_one({"id": p["id"], "ws": u["ws"]}, {"$set": {"wilayah": body.wilayah}})
     await post_ledger(u, "modal", "in", doc["amount"], f"Modal staff untuk {p['name']}" + (f" — wilayah {body.wilayah}" if body.wilayah else ""),
                       None, doc["id"], petugas={**p, "wilayah": body.wilayah or p.get("wilayah", "")})
@@ -895,7 +898,7 @@ async def edit_modal(mid: str, body: ModalIn, u=Depends(need("modal_staff"))):
     await db.staff_modal.update_one({"id": mid, "ws": u["ws"]}, {"$set": {
         "petugas_id": p["id"], "petugas_name": p["name"], "amount": round(body.amount), "wilayah": body.wilayah,
         "note": body.note, **({"date": body.date} if body.date else {})}})
-    if body.wilayah:
+    if body.wilayah and not p.get("wilayah"):
         await db.users.update_one({"id": p["id"], "ws": u["ws"]}, {"$set": {"wilayah": body.wilayah}})
     await db.ledger.update_one({"ws": u["ws"], "ref": mid, "type": "modal"}, {"$set": {
         "amount": round(body.amount), "petugas_id": p["id"], "petugas_name": p["name"],
@@ -923,6 +926,8 @@ async def staff_balances(ws, only=None):
         us["keluar"] = sum(x["amount"] for x in mine if x["direction"] == "out")
         us["saldo"] = us["modal"] + us["masuk"] - us["keluar"]
         us["total_nasabah"] = sum(1 for n in nas if n["petugas_id"] == us["id"])
+        us["wilayahs"] = sorted({m.get("wilayah") for m in modal if m["petugas_id"] == us["id"] and m.get("wilayah")} |
+                                ({us["wilayah"]} if us.get("wilayah") else set()))
     return users
 
 
@@ -1006,18 +1011,39 @@ async def cb_confirm(pid: str, u=Depends(need("cashbond_petugas"))):
 
 
 # ---------- reports ----------
-async def ledger_report(ws, start, end, types=None, petugas_id=None, q=None, scope=None):
+PROFIT_TYPES = ["adm", "denda", "angsuran", "pelunasan_cepat", "pelunasan_topup"]
+PAY_TYPES = ("angsuran", "pelunasan_cepat", "pelunasan_topup")
+
+
+def to_profit(r):
+    if r["type"] in PAY_TYPES:
+        r["description"] = f"Bunga dari {r['type_label']} Rp {r['amount']:,.0f}".replace(",", ".") + f" — {r['description']}"
+        r["type_label"] = "Bunga (Profit)"
+        r["amount"] = r.get("bunga_part", 0)
+    return r
+
+
+async def ledger_report(ws, start, end, types=None, petugas_id=None, q=None, scope=None, wilayah=None):
     check_range(start, end)
     base = {"ws": ws, **(scope or {})}
-    if types:
+    profit = types == "profit"
+    if profit:
+        base["type"] = {"$in": PROFIT_TYPES}
+    elif types:
         base["type"] = {"$in": types.split(",")}
+    if wilayah:
+        base["wilayah"] = wilayah
     if petugas_id:
         base["petugas_id"] = petugas_id
     if q:
         base["nasabah_name"] = {"$regex": q, "$options": "i"}
-    before = await find("ledger", {**base, "date": {"$lt": start}}, proj={"direction": 1, "amount": 1})
-    saldo_awal = sum(x["amount"] if x["direction"] == "in" else -x["amount"] if x["direction"] == "out" else 0 for x in before)
+    before = await find("ledger", {**base, "date": {"$lt": start}},
+                        proj={"direction": 1, "amount": 1, "type": 1, "type_label": 1, "bunga_part": 1, "description": 1})
     rows = await find("ledger", {**base, "date": {"$gte": start, "$lte": end}}, [("ts", 1)])
+    if profit:
+        before = [to_profit(x) for x in before]
+        rows = [r for r in (to_profit(x) for x in rows) if r["amount"] > 0]
+    saldo_awal = sum(x["amount"] if x["direction"] == "in" else -x["amount"] if x["direction"] == "out" else 0 for x in before)
     run = saldo_awal
     tin = tout = 0
     for r in rows:
@@ -1034,8 +1060,40 @@ async def ledger_report(ws, start, end, types=None, petugas_id=None, q=None, sco
 
 @api.get("/ledger")
 async def ledger(start: str, end: str, type: Optional[str] = None, petugas_id: Optional[str] = None, q: Optional[str] = None,
-                 u=Depends(need("laporan_keuangan", "dasbor"))):
-    return await ledger_report(u["ws"], start, end, type, petugas_id, q, ledger_scope(u))
+                 wilayah: Optional[str] = None, u=Depends(need("laporan_keuangan", "dasbor"))):
+    return await ledger_report(u["ws"], start, end, type, petugas_id, q, ledger_scope(u), wilayah)
+
+
+@api.get("/wilayah")
+async def wilayah_list(u=Depends(current_user)):
+    if not is_root(u):
+        return u["wilayahs"]
+    ws = {"ws": u["ws"]}
+    vals = set(await db.users.distinct("wilayah", ws)) | set(await db.staff_modal.distinct("wilayah", ws)) | \
+        set(await db.nasabah.distinct("wilayah", ws))
+    return sorted(v for v in vals if v)
+
+
+async def wilayah_breakdown(u):
+    ws = u["ws"]
+    modal = await find("staff_modal", {"ws": ws, **({} if is_root(u) else {"petugas_id": u["id"]})})
+    led = await find("ledger", {"ws": ws, "direction": {"$in": ["in", "out"]}, "type": {"$ne": "modal"}, **ledger_scope(u)},
+                     proj={"petugas_id": 1, "petugas_name": 1, "wilayah": 1, "direction": 1, "amount": 1})
+    rows = {}
+
+    def key(pid, pname, w):
+        k = (pid, w or "-")
+        if k not in rows:
+            rows[k] = {"id": f"{pid}-{w}", "petugas_id": pid, "petugas_name": pname, "wilayah": w or "-", "modal": 0, "masuk": 0, "keluar": 0}
+        return rows[k]
+    for m in modal:
+        key(m["petugas_id"], m["petugas_name"], m.get("wilayah"))["modal"] += m["amount"]
+    for x in led:
+        key(x["petugas_id"], x["petugas_name"], x.get("wilayah"))["masuk" if x["direction"] == "in" else "keluar"] += x["amount"]
+    out = sorted(rows.values(), key=lambda r: (r["petugas_name"], r["wilayah"]))
+    for r in out:
+        r["saldo"] = r["modal"] + r["masuk"] - r["keluar"]
+    return out
 
 
 @api.get("/reports/adm")
@@ -1051,19 +1109,23 @@ async def report_adm(start: str, end: str, u=Depends(need("adm"))):
 
 
 @api.get("/reports/petugas")
-async def report_petugas(start: str, end: str, petugas_id: Optional[str] = None, u=Depends(need("laporan_petugas"))):
+async def report_petugas(start: str, end: str, petugas_id: Optional[str] = None, wilayah: Optional[str] = None,
+                         u=Depends(need("laporan_petugas"))):
     check_range(start, end)
     if not is_root(u):
         petugas_id = u["id"]
     users = await staff_balances(u["ws"], None if is_root(u) else u["id"])
-    led = await find("ledger", {"ws": u["ws"], "date": {"$gte": start, "$lte": end}},
+    if wilayah:
+        users = [x for x in users if wilayah in x["wilayahs"]]
+    led = await find("ledger", {"ws": u["ws"], "date": {"$gte": start, "$lte": end}, **({"wilayah": wilayah} if wilayah else {})},
                      proj={"petugas_id": 1, "direction": 1, "amount": 1})
     for us in users:
         mine = [x for x in led if x["petugas_id"] == us["id"]]
         us["periode_masuk"] = sum(x["amount"] for x in mine if x["direction"] == "in")
         us["periode_keluar"] = sum(x["amount"] for x in mine if x["direction"] == "out")
         us["periode_transaksi"] = len(mine)
-    detail = await ledger_report(u["ws"], start, end, None, petugas_id if is_root(u) else None, None, ledger_scope(u)) if petugas_id else None
+    detail = await ledger_report(u["ws"], start, end, None, petugas_id if is_root(u) else None, None, ledger_scope(u),
+                                 wilayah) if petugas_id else None
     return {"summary": users, "detail": detail}
 
 
@@ -1115,7 +1177,7 @@ async def dashboard(u=Depends(need("dasbor"))):
     act = [x for x in loans if x["status"] == "aktif"]
     nas = await find("nasabah", {"ws": ws, **scope_q(u)}, proj={"savings": 1})
     pq = {"ws": ws, **({} if root else {"petugas_id": u["id"]})}
-    periods = [await period_detail(ws, p) for p in await find("cashbond_periods", pq)]
+    periods = [await period_detail(ws, p) for p in await find("cashbond_periods", {**pq, "status": "open"})]
     bunga = sum(x.get("bunga_part", 0) for x in led if x["type"] in ("angsuran", "pelunasan_cepat", "pelunasan_topup"))
     adm, denda = s("adm"), s("denda")
     masuk = sum(x["amount"] for x in led if x["direction"] == "in" and x["type"] != "modal")
@@ -1126,11 +1188,11 @@ async def dashboard(u=Depends(need("dasbor"))):
             "cashbond_nasabah": sum(x["pokok"] for x in loans if x["kind"] == "cashbond"),
             "cashbond_nasabah_sisa": sum(x["sisa"] for x in act if x["kind"] == "cashbond"),
             "cashbond_petugas_modal": sum(p["modal"] for p in periods),
-            "cashbond_petugas_sisa": sum(p["sisa"] for p in periods if p["status"] == "open"),
+            "cashbond_petugas_sisa": sum(p["sisa"] for p in periods),
             "cashbond_petugas_used": sum(p["used"] for p in periods),
             "bunga": bunga, "denda": denda, "profit": adm + bunga + denda, "arus_masuk": masuk, "arus_keluar": keluar,
             "pinjaman_aktif": len(act), "total_nasabah": len(nas), "scope": "all" if root else "own",
-            "staff": await staff_balances(ws, None if root else u["id"])}
+            "staff": await staff_balances(ws, None if root else u["id"]), "wilayah": await wilayah_breakdown(u)}
 
 
 @api.get("/owner")

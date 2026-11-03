@@ -63,7 +63,7 @@ export default function ModalStaff() {
   ];
   const bCols = [
     { key: "_no", label: "No" }, { key: "name", label: "Petugas", cls: "font-semibold" }, { key: "role", label: "Peran", text: (r) => ROLE_LABEL[r.role], render: (r) => ROLE_LABEL[r.role] },
-    { key: "wilayah", label: "Wilayah" }, { key: "modal", label: "Modal", money: true }, { key: "masuk", label: "Uang Masuk", money: true },
+    { key: "wilayah", label: "Wilayah", text: (r) => (r.wilayahs || []).join(", "), render: (r) => (r.wilayahs?.length ? r.wilayahs.join(", ") : "-") }, { key: "modal", label: "Modal", money: true }, { key: "masuk", label: "Uang Masuk", money: true },
     { key: "keluar", label: "Uang Keluar", money: true }, { key: "saldo", label: "Saldo Real-time", money: true, cls: "font-bold text-emerald-800" },
   ];
   const s = (arr, k) => arr.reduce((a, r) => a + (r[k] || 0), 0);
