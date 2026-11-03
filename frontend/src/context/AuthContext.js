@@ -23,10 +23,12 @@ export function AuthProvider({ children }) {
     load();
   }, [load]);
 
-  const login = async (email, password, access_code) => {
-    const { data } = await api.post("/auth/login", { email, password, access_code });
+  const login = async (email, password, ws_id) => {
+    const { data } = await api.post("/auth/login", { email, password, ws_id });
+    if (data.choose) return data.choose;
     localStorage.setItem("kop_token", data.token);
     await load();
+    return null;
   };
   const logout = () => {
     localStorage.removeItem("kop_token");

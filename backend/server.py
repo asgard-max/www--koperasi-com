@@ -3,6 +3,7 @@ from pathlib import Path
 load_dotenv(Path(__file__).parent / '.env')
 
 import os
+import contextvars
 import uuid
 import math
 import calendar
@@ -172,8 +173,26 @@ def owner_of(rec):
     return {"id": rec["petugas_id"], "name": rec["petugas_name"]}
 
 
+TXT = contextvars.ContextVar("tx_time", default=None)
+
+
+def tx_time(d):
+    if not d or d == today():
+        t = now()
+    else:
+        try:
+            dd = date.fromisoformat(d)
+        except ValueError:
+            raise HTTPException(400, "Format tanggal transaksi tidak valid")
+        if dd > now().date():
+            raise HTTPException(400, "Tanggal transaksi tidak boleh melebihi hari ini")
+        t = now().replace(year=dd.year, month=dd.month, day=dd.day)
+    TXT.set(t)
+    return t
+
+
 async def post_ledger(u, type_, direction, amount, desc, nasabah=None, ref=None, petugas=None, extra=None):
-    t = now()
+    t = TXT.get() or now()
     p = petugas or u
     doc = {"id": nid(), "ws": u["ws"], "date": t.date().isoformat(), "time": t.strftime("%H:%M:%S"), "ts": t.isoformat(),
            "type": type_, "type_label": TYPE_LABEL.get(type_, type_), "direction": direction, "amount": round(amount),
@@ -237,6 +256,7 @@ def loan_state(loan, on=None):
 class LoginIn(BaseModel):
     email: str
     password: str
+    ws_id: Optional[str] = None
     access_code: Optional[str] = ""
 
 
@@ -280,6 +300,7 @@ class LoanIn(BaseModel):
 
 
 class PayIn(BaseModel):
+    date: Optional[str] = None
     loan_id: str
     amount: float
     denda: float = 0
@@ -287,11 +308,13 @@ class PayIn(BaseModel):
 
 
 class PayoffIn(BaseModel):
+    date: Optional[str] = None
     denda: float = 0
     note: str = ""
 
 
 class SavingIn(BaseModel):
+    date: Optional[str] = None
     nasabah_id: str
     amount: float
     note: str = ""
@@ -306,6 +329,7 @@ class ModalIn(BaseModel):
 
 
 class CashbondIn(BaseModel):
+    date: Optional[str] = None
     petugas_id: str
     amount: float
     note: str = ""
@@ -351,27 +375,27 @@ def parse_device(ua):
 
 @api.post("/auth/login")
 async def login(body: LoginIn, request: Request):
-    ws = MAIN
-    code = (body.access_code or "").strip()
-    if code:
-        w = await one("workspaces", {"access_code": code})
-        if not w:
-            raise HTTPException(401, "Kode akses salinan tidak ditemukan")
-        ws = w["id"]
     email = body.email.strip().lower()
-    ident = f"{request.client.host if request.client else ''}:{ws}:{email}"
+    ident = f"{request.client.host if request.client else ''}:{email}"
     att = await one("login_attempts", {"identifier": ident})
     if att and att.get("count", 0) >= 5 and att.get("until", "") > datetime.now(timezone.utc).isoformat():
         raise HTTPException(429, "Terlalu banyak percobaan, coba lagi 15 menit lagi")
-    u = await one("users", {"email": email, "ws": ws})
-    if not u or not verify_pw(body.password, u.get("password_hash", "")):
+    cands = await find("users", {"email": email, **({"ws": body.ws_id} if body.ws_id else {})})
+    matches = [c for c in cands if verify_pw(body.password, c.get("password_hash", ""))]
+    if not matches:
         cnt = (att or {}).get("count", 0) + 1
         await db.login_attempts.update_one({"identifier": ident}, {"$set": {
             "count": cnt, "until": (datetime.now(timezone.utc) + timedelta(minutes=15)).isoformat()}}, upsert=True)
         raise HTTPException(401, "Email atau sandi salah")
+    await db.login_attempts.delete_one({"identifier": ident})
+    if len(matches) > 1:
+        names = {w["id"]: w["name"] for w in await find("workspaces", {"id": {"$in": [m["ws"] for m in matches]}})}
+        return {"choose": [{"ws_id": m["ws"], "name": "Proyek Utama" if m["ws"] == MAIN else names.get(m["ws"], m["ws"])}
+                            for m in matches]}
+    u = matches[0]
+    ws = u["ws"]
     if not u.get("active", True):
         raise HTTPException(403, "Akun dinonaktifkan oleh Admin Utama")
-    await db.login_attempts.delete_one({"identifier": ident})
     ua = request.headers.get("user-agent", "")
     ip = request.headers.get("x-forwarded-for", request.client.host if request.client else "").split(",")[0].strip()
     t = now()
@@ -578,7 +602,7 @@ async def create_loan_core(u, body: LoanIn, nas, kind, prev=None):
         sisa_cb = period["modal"] - await period_used(u["ws"], period["id"])
         if cair > sisa_cb:
             raise HTTPException(400, f"Saldo cashbond tidak cukup (sisa Rp {sisa_cb:,.0f})".replace(",", "."))
-    t = now()
+    t = tx_time(body.start_date)
     pet = owner_of(nas)
     loan = {"id": nid(), "ws": u["ws"], "kind": kind, "nasabah_id": nas["id"], "nasabah_name": nas["name"],
             "phone": nas.get("phone", ""), "wilayah": nas.get("wilayah", ""), "petugas_id": nas["petugas_id"],
@@ -704,7 +728,7 @@ async def delete_loan(lid: str, u=Depends(need("pinjaman"))):
 
 
 # ---------- payments ----------
-async def record_payment(u, ln, amount, denda, kind, note):
+async def record_payment(u, ln, amount, denda, kind, note, when=None):
     amount = round(amount)
     if denda < 0:
         raise HTTPException(400, "Denda tidak boleh negatif")
@@ -712,8 +736,12 @@ async def record_payment(u, ln, amount, denda, kind, note):
         raise HTTPException(400, "Jumlah bayar harus lebih dari 0")
     if amount > ln["sisa"]:
         raise HTTPException(400, "Jumlah bayar melebihi sisa utang")
-    t = now()
+    t = tx_time(when)
     paid = ln["paid_total"] + amount
+    a = ln["angsuran"] or 1
+    ke_from = min(ln["tenor"], int(ln["paid_total"] // a) + 1)
+    ke_to = min(ln["tenor"], math.ceil(paid / a))
+    angsuran_ke = str(ke_from) if ke_to <= ke_from else f"{ke_from}-{ke_to}"
     sisa = ln["total_utang"] - paid
     status = "lunas" if sisa <= 0 else "aktif"
     upd = {"paid_total": paid, "sisa": sisa, "status": status}
@@ -729,12 +757,13 @@ async def record_payment(u, ln, amount, denda, kind, note):
            "sisa_after": sisa, "paid_total": paid, "total_utang": ln["total_utang"], "lunas": status == "lunas",
            "petugas_id": u["id"], "petugas_name": u["name"], "loan_petugas": ln["petugas_name"], "note": note,
            "frequency": ln["frequency"], "angsuran": ln["angsuran"], "loan_kind": ln["kind"],
+           "angsuran_ke": angsuran_ke, "tenor": ln["tenor"],
            "date": t.date().isoformat(), "time": t.strftime("%H:%M:%S"), "ts": t.isoformat()}
     await db.payments.insert_one(dict(pay))
     nas = {"id": ln["nasabah_id"], "name": ln["nasabah_name"], "wilayah": ln.get("wilayah", "")}
     pet = owner_of(ln)
     typ = "pelunasan_cepat" if kind == "pelunasan_cepat" else "angsuran"
-    await post_ledger(u, typ, "in", amount, f"{TYPE_LABEL[typ]} {pay['receipt_no']}" + (" — LUNAS" if pay["lunas"] else ""),
+    await post_ledger(u, typ, "in", amount, f"{TYPE_LABEL[typ]} {pay['receipt_no']} (angsuran ke {angsuran_ke} dari {ln['tenor']})" + (" — LUNAS" if pay["lunas"] else ""),
                       nas, pid, petugas=pet, extra={"bunga_part": bp, "loan_id": ln["id"]})
     if denda > 0:
         await post_ledger(u, "denda", "in", denda, f"Denda keterlambatan {pay['receipt_no']}", nas, pid, petugas=pet,
@@ -749,9 +778,7 @@ async def pay(body: PayIn, u=Depends(need("pembayaran"))):
     ln = await scoped_loan(u, body.loan_id)
     if ln["status"] != "aktif":
         raise HTTPException(400, "Pinjaman tidak aktif")
-    if not is_root(u) and await one("payments", {"ws": u["ws"], "loan_id": ln["id"], "date": today(), "kind": "angsuran"}):
-        raise HTTPException(400, "Angsuran hari ini sudah dikonfirmasi")
-    return await record_payment(u, ln, body.amount, body.denda, "angsuran", body.note)
+    return await record_payment(u, ln, body.amount, body.denda, "angsuran", body.note, body.date)
 
 
 @api.post("/loans/{lid}/payoff")
@@ -761,7 +788,7 @@ async def payoff(lid: str, body: PayoffIn, u=Depends(need("pinjaman", "pembayara
     ln = await scoped_loan(u, lid)
     if ln["status"] != "aktif":
         raise HTTPException(400, "Pinjaman tidak aktif")
-    return await record_payment(u, ln, ln["sisa"], body.denda, "pelunasan_cepat", body.note)
+    return await record_payment(u, ln, ln["sisa"], body.denda, "pelunasan_cepat", body.note, body.date)
 
 
 @api.get("/payments")
@@ -774,42 +801,35 @@ async def list_payments(start: str, end: str, u=Depends(current_user)):
 
 
 @api.get("/billing")
-async def billing(on: Optional[str] = None, petugas_id: Optional[str] = None, mode: Optional[str] = None,
-                  u=Depends(need("pembayaran"))):
-    d = on or today()
-    q = {"ws": u["ws"], "status": "aktif", **scope_q(u)}
-    if mode == "all" and is_root(u):
-        q.pop("status")
-        if petugas_id:
-            q["petugas_id"] = petugas_id
-        loans = await find("loans", q, [("ts", 1)])
-        pays_today = await find("payments", {"ws": u["ws"], "date": d}, [("ts", 1)])
-        paid = {p["loan_id"]: p for p in pays_today}
-        paid_sum = {}
-        for p in pays_today:
-            paid_sum[p["loan_id"]] = paid_sum.get(p["loan_id"], 0) + p["amount"]
-        rows = [{**ln, "state": loan_state(ln, d), "paid_today": bool(paid.get(ln["id"])), "payment": paid.get(ln["id"]),
-                 "paid_amount": paid_sum.get(ln["id"], 0)}
-                for ln in loans if ln.get("lunas_via") != "topup"]
-        rows.sort(key=lambda r: (r["status"] != "aktif", r["paid_today"], -r["state"]["tunggakan"]))
-        return rows
-    if petugas_id and is_root(u):
+async def billing(start: Optional[str] = None, end: Optional[str] = None, petugas_id: Optional[str] = None,
+                  mode: Optional[str] = None, u=Depends(need("pembayaran"))):
+    s = start or today()
+    e = end or s
+    check_range(s, e)
+    d1, d2 = date.fromisoformat(s), date.fromisoformat(e)
+    q = {"ws": u["ws"], "lunas_via": {"$ne": "topup"}, **scope_q(u)}
+    if petugas_id:
         q["petugas_id"] = petugas_id
     loans = await find("loans", q, [("ts", 1)])
-    paid_q = {"ws": u["ws"], "date": d, "kind": "angsuran"}
-    paid = {p["loan_id"]: p for p in await find("payments", paid_q)}
-    lunas_today = await find("loans", {"ws": u["ws"], "status": "lunas", "lunas_at": {"$regex": f"^{d}"},
-                                       "lunas_via": {"$ne": "topup"}, **({"petugas_id": petugas_id} if petugas_id and is_root(u) else {}),
-                                       **scope_q(u)})
+    pays = await find("payments", {"ws": u["ws"], "date": {"$gte": s, "$lte": e},
+                                   "loan_id": {"$in": [x["id"] for x in loans]}}, [("ts", 1)])
+    last, total = {}, {}
+    for p in pays:
+        last[p["loan_id"]] = p
+        total[p["loan_id"]] = total.get(p["loan_id"], 0) + p["amount"]
     rows = []
-    for ln in loans + lunas_today:
-        st = loan_state(ln, d)
-        p = paid.get(ln["id"])
-        if ln["status"] == "aktif" and not (st["due_today"] or st["tunggakan"] > 0 or p):
+    for ln in loans:
+        p = last.get(ln["id"])
+        if ln["status"] != "aktif" and not p:
             continue
-        rows.append({**ln, "state": st, "paid_today": bool(p) or ln["status"] == "lunas", "payment": p})
-    rows.sort(key=lambda r: (r["paid_today"], -r["state"]["tunggakan"]))
-    return rows
+        st = loan_state(ln, e)
+        due_in = any(d1 <= x <= d2 for x in schedule_dates(ln))
+        if mode == "due" and not (due_in or st["tunggakan"] > 0 or p):
+            continue
+        rows.append({**ln, "state": {**st, "due_in_range": due_in}, "paid_today": bool(p), "payment": p,
+                     "paid_amount": total.get(ln["id"], 0)})
+    rows.sort(key=lambda r: (r["status"] != "aktif", r["paid_today"], -r["state"]["tunggakan"]))
+    return {"rows": rows, "payments": pays}
 
 
 # ---------- savings ----------
@@ -847,7 +867,7 @@ async def savings_move(u, body: SavingIn, typ):
     inc = amt if typ == "setor" else -amt
     await db.nasabah.update_one({"id": n["id"], "ws": u["ws"]}, {"$inc": {"savings": inc}})
     bal = n.get("savings", 0) + inc
-    t = now()
+    t = tx_time(body.date)
     tid = nid()
     tx = {"id": tid, "ws": u["ws"], "receipt_no": f"TB-{t.strftime('%Y%m%d')}-{tid[:6].upper()}", "nasabah_id": n["id"],
           "nasabah_name": n["name"], "phone": n.get("phone", ""), "type": typ, "amount": amt, "balance": bal, "ref": tid,
@@ -879,9 +899,9 @@ async def list_modal(u=Depends(need("modal_staff", "dasbor"))):
 async def add_modal(body: ModalIn, u=Depends(need("modal_staff"))):
     root_only(u)
     p = await resolve_petugas(u, body.petugas_id)
-    t = now()
+    t = tx_time(body.date)
     doc = {"id": nid(), "ws": u["ws"], "petugas_id": p["id"], "petugas_name": p["name"], "amount": round(body.amount),
-           "wilayah": body.wilayah, "date": body.date or t.date().isoformat(), "note": body.note, "ts": t.isoformat(),
+           "wilayah": body.wilayah, "date": t.date().isoformat(), "note": body.note, "ts": t.isoformat(),
            "input_by": u["name"]}
     await db.staff_modal.insert_one(dict(doc))
     if body.wilayah and not p.get("wilayah"):
@@ -895,13 +915,17 @@ async def add_modal(body: ModalIn, u=Depends(need("modal_staff"))):
 async def edit_modal(mid: str, body: ModalIn, u=Depends(need("modal_staff"))):
     root_only(u)
     p = await resolve_petugas(u, body.petugas_id)
+    dset = {}
+    if body.date:
+        t2 = tx_time(body.date)
+        dset = {"date": t2.date().isoformat(), "ts": t2.isoformat(), "time": t2.strftime("%H:%M:%S")}
     await db.staff_modal.update_one({"id": mid, "ws": u["ws"]}, {"$set": {
         "petugas_id": p["id"], "petugas_name": p["name"], "amount": round(body.amount), "wilayah": body.wilayah,
-        "note": body.note, **({"date": body.date} if body.date else {})}})
+        "note": body.note, **({"date": dset["date"], "ts": dset["ts"]} if dset else {})}})
     if body.wilayah and not p.get("wilayah"):
         await db.users.update_one({"id": p["id"], "ws": u["ws"]}, {"$set": {"wilayah": body.wilayah}})
     await db.ledger.update_one({"ws": u["ws"], "ref": mid, "type": "modal"}, {"$set": {
-        "amount": round(body.amount), "petugas_id": p["id"], "petugas_name": p["name"], "wilayah": body.wilayah or p.get("wilayah", ""),
+        "amount": round(body.amount), "petugas_id": p["id"], "petugas_name": p["name"], "wilayah": body.wilayah or p.get("wilayah", ""), **dset,
         "description": f"Modal staff untuk {p['name']} (diedit)" + (f" — wilayah {body.wilayah}" if body.wilayah else "")}})
     return {"ok": True}
 
@@ -976,7 +1000,7 @@ async def cb_setoran(body: CashbondIn, u=Depends(need("cashbond_petugas"))):
     if body.amount <= 0:
         raise HTTPException(400, "Jumlah harus lebih dari 0")
     p = await resolve_petugas(u, body.petugas_id)
-    t = now()
+    t = tx_time(body.date)
     per = await open_period(u["ws"], p["id"])
     entry = {"amount": round(body.amount), "note": body.note, "date": t.date().isoformat(), "time": t.strftime("%H:%M:%S"),
              "input_by": u["name"]}
@@ -1026,11 +1050,13 @@ def to_profit(r):
 async def ledger_report(ws, start, end, types=None, petugas_id=None, q=None, scope=None, wilayah=None):
     check_range(start, end)
     base = {"ws": ws, **(scope or {})}
-    profit = types == "profit"
+    tlist = [x for x in (types or "").split(",") if x]
+    profit = "profit" in tlist
+    explicit = set(tlist) - {"profit"}
     if profit:
-        base["type"] = {"$in": PROFIT_TYPES}
-    elif types:
-        base["type"] = {"$in": types.split(",")}
+        base["type"] = {"$in": list(set(PROFIT_TYPES) | explicit)}
+    elif tlist:
+        base["type"] = {"$in": tlist}
     if wilayah:
         base["wilayah"] = wilayah
     if petugas_id:
@@ -1041,8 +1067,9 @@ async def ledger_report(ws, start, end, types=None, petugas_id=None, q=None, sco
                         proj={"direction": 1, "amount": 1, "type": 1, "type_label": 1, "bunga_part": 1, "description": 1})
     rows = await find("ledger", {**base, "date": {"$gte": start, "$lte": end}}, [("ts", 1)])
     if profit:
-        before = [to_profit(x) for x in before]
-        rows = [r for r in (to_profit(x) for x in rows) if r["amount"] > 0]
+        conv = lambda x: x if x["type"] in explicit else to_profit(x)
+        before = [conv(x) for x in before]
+        rows = [r for r in (conv(x) for x in rows) if r["amount"] > 0]
     saldo_awal = sum(x["amount"] if x["direction"] == "in" else -x["amount"] if x["direction"] == "out" else 0 for x in before)
     run = saldo_awal
     tin = tout = 0

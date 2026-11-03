@@ -151,11 +151,11 @@ export const DataTable = ({ columns, rows, footer, testid = "data-table", empty 
   </div>
 );
 
-export const ExportBar = ({ title, subtitle, columns, rows, footer, testid = "export" }) => {
+export const ExportBar = ({ title, subtitle, columns, rows, footer, sections, testid = "export" }) => {
   const { settings } = useAuth();
   const run = async (fmt) => {
     try {
-      await exportReport(fmt, { title, subtitle, columns, rows, footer, koperasi: settings?.nama_koperasi });
+      await exportReport(fmt, { title, subtitle, columns, rows, footer, sections, koperasi: settings?.nama_koperasi });
       toast.success("Laporan berhasil diunduh");
     } catch (e) {
       toast.error("Gagal mengunduh laporan");

@@ -6,7 +6,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { DataTable, ColorBadge, StatusBadge, MoneyInput, Field, ExportBar } from "./common";
 import LoanForm from "./LoanForm";
 import ReceiptDialog from "./ReceiptDialog";
-import { api, errMsg, rp, fmtDate, FREQ_LABEL, KIND_LABEL } from "../lib/api";
+import { api, errMsg, rp, fmtDate, todayStr, FREQ_LABEL, KIND_LABEL } from "../lib/api";
+import { Input } from "./ui/input";
 import { paymentReceipt } from "../lib/receipt";
 import { useAuth } from "../context/AuthContext";
 
@@ -42,9 +43,24 @@ const payCols = (onReceipt) => [
   { key: "_no", label: "No" },
   { key: "date", label: "Tanggal", text: (r) => `${fmtDate(r.date)} ${r.time}`, render: (r) => `${fmtDate(r.date)} ${r.time}` }, { key: "receipt_no", label: "No Kwitansi" },
   { key: "kind", label: "Jenis", text: (r) => (r.kind === "pelunasan_cepat" ? "Pelunasan Cepat" : "Angsuran"), render: (r) => (r.kind === "pelunasan_cepat" ? "Pelunasan Cepat" : "Angsuran") },
+  { key: "angsuran_ke", label: "Angsuran Ke", text: (r) => (r.angsuran_ke ? `${r.angsuran_ke} dari ${r.tenor}` : "-") },
   { key: "amount", label: "Bayar", money: true }, { key: "denda", label: "Denda", money: true }, { key: "sisa_after", label: "Sisa", money: true },
   { key: "petugas_name", label: "Petugas" },
   { key: "x", label: "", noExport: true, render: (r) => <Button size="sm" variant="ghost" onClick={() => onReceipt(paymentReceipt(r))} data-testid={`payment-receipt-${r.id}`}><ReceiptIcon className="h-4 w-4" /></Button> },
+];
+const summaryRows = (l) => [
+  ["Nasabah", l.nasabah_name], ["No. WA", l.phone || "-"], ["Wilayah", l.wilayah || "-"], ["Petugas", l.petugas_name],
+  ["Jenis", KIND_LABEL[l.kind]], ["Kode Warna", l.color || "-"], ["Tanggal Pinjaman", `${fmtDate(l.date)} ${l.time}`], ["Mulai Angsuran", fmtDate(l.start_date)],
+  ["Pokok Pinjaman", rp(l.pokok)], ["Bunga Flat", `${l.bunga_pct}%`], ["Total Bunga", rp(l.total_bunga)], ["Total Utang", rp(l.total_utang)],
+  ["Angsuran", `${rp(l.angsuran)} x ${l.tenor} (${FREQ_LABEL[l.frequency]})`], ["Biaya Administrasi", rp(l.adm)], ["Potongan Tabungan", rp(l.tabungan)],
+  ...(l.sisa_lama ? [["Pelunasan Utang Lama (Top Up)", rp(l.sisa_lama)]] : []),
+  ["Dana Dicairkan", rp(l.cair)], ["Sumber Dana", l.source === "cashbond" ? "Cashbond Petugas" : "Kas"], ["Denda / Hari", rp(l.denda_per_hari)],
+  ["Terbayar", rp(l.paid_total)], ["Sisa Utang", rp(l.sisa)], ["Status", l.status === "lunas" ? "Lunas" : "Aktif"], ["Input oleh", l.input_by],
+].map(([k, v]) => ({ k, v }));
+const fullSections = (l, onReceipt) => [
+  { title: "Ringkasan Pinjaman", columns: [{ key: "k", label: "Keterangan" }, { key: "v", label: "Nilai" }], rows: summaryRows(l) },
+  { title: "Jadwal Angsuran", columns: schedCols, rows: l.schedule, footer: [{ label: "Total", cells: { amount: l.total_utang } }] },
+  { title: "Riwayat Pembayaran", columns: payCols(onReceipt), rows: l.payments, footer: [{ label: "Total", cells: { amount: l.payments.reduce((s, p) => s + p.amount, 0), denda: l.payments.reduce((s, p) => s + p.denda, 0), sisa_after: l.sisa } }] },
 ];
 const loanInfo = (l) => `${l.nasabah_name} · ${KIND_LABEL[l.kind]} ${FREQ_LABEL[l.frequency]} · Tgl ${fmtDate(l.date)} · Petugas ${l.petugas_name} · Pokok ${rp(l.pokok)} · Bunga ${l.bunga_pct}% · Total ${rp(l.total_utang)} · Angsuran ${rp(l.angsuran)} x${l.tenor} · Adm ${rp(l.adm)} · Tabungan ${rp(l.tabungan)} · Dicairkan ${rp(l.cair)} · Terbayar ${rp(l.paid_total)} · Sisa ${rp(l.sisa)}`;
 
@@ -54,6 +70,10 @@ export const DetailDialog = ({ loan, onClose, onReceipt }) => (
       <DialogHeader><DialogTitle className="font-heading">Detail {KIND_LABEL[loan?.kind]} — {loan?.nasabah_name}</DialogTitle></DialogHeader>
       {loan && (
         <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-emerald-50 border border-emerald-200 p-2.5">
+            <span className="text-xs font-bold uppercase text-emerald-800">Unduh detail lengkap (ringkasan + jadwal + pembayaran)</span>
+            <ExportBar title={`Detail Pinjaman ${loan.nasabah_name}`} subtitle={loanInfo(loan)} sections={fullSections(loan, onReceipt)} testid="loan-full-export" />
+          </div>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-sm">
             {[["Pokok", rp(loan.pokok)], ["Total Utang", rp(loan.total_utang)], ["Terbayar", rp(loan.paid_total)], ["Sisa", rp(loan.sisa)], ["Biaya Adm", rp(loan.adm)], ["Tabungan", rp(loan.tabungan)], ["Dicairkan", rp(loan.cair)], ["Denda/hari", rp(loan.denda_per_hari)]].map(([k, v]) => (
               <div key={k} className="rounded border border-slate-200 p-2"><div className="text-[10px] uppercase text-slate-500 font-bold">{k}</div><div className="font-mono font-semibold">{v}</div></div>
@@ -81,12 +101,13 @@ export const DetailDialog = ({ loan, onClose, onReceipt }) => (
 
 export const PayoffDialog = ({ loan, onClose, onDone }) => {
   const [denda, setDenda] = useState(loan?.state?.denda_saran || 0);
+  const [tgl, setTgl] = useState(todayStr());
   const [busy, setBusy] = useState(false);
   if (!loan) return null;
   const go = async () => {
     setBusy(true);
     try {
-      const { data } = await api.post(`/loans/${loan.id}/payoff`, { denda });
+      const { data } = await api.post(`/loans/${loan.id}/payoff`, { denda, date: tgl });
       toast.success("Pelunasan cepat berhasil");
       onDone(data);
     } catch (e) {
@@ -101,6 +122,7 @@ export const PayoffDialog = ({ loan, onClose, onDone }) => {
         <DialogHeader><DialogTitle className="font-heading">Pelunasan Cepat — {loan.nasabah_name}</DialogTitle></DialogHeader>
         <div className="space-y-3 text-sm">
           <div className="flex justify-between"><span>Sisa utang</span><b className="font-mono" data-testid="payoff-sisa">{rp(loan.sisa)}</b></div>
+          <Field label="Tanggal Transaksi"><Input type="date" max={todayStr()} value={tgl} onChange={(e) => setTgl(e.target.value)} data-testid="payoff-date-input" /></Field>
           <Field label="Denda keterlambatan"><MoneyInput value={denda} onChange={setDenda} testid="payoff-denda" /></Field>
           <div className="flex justify-between text-base border-t pt-2"><span>Total dibayar</span><b className="font-mono text-emerald-700">{rp(loan.sisa + denda)}</b></div>
         </div>

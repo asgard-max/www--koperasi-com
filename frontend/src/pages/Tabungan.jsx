@@ -16,6 +16,7 @@ export default function Tabungan() {
   const [act, setAct] = useState(null);
   const [amount, setAmount] = useState(0);
   const [note, setNote] = useState("");
+  const [tgl, setTgl] = useState(todayStr());
   const [receipt, setReceipt] = useState(null);
 
   const load = useCallback(() => {
@@ -28,7 +29,7 @@ export default function Tabungan() {
 
   const submit = async () => {
     try {
-      const { data } = await api.post(act.type === "tarik" ? "/savings/withdraw" : "/savings/deposit", { nasabah_id: act.n.id, amount, note });
+      const { data } = await api.post(act.type === "tarik" ? "/savings/withdraw" : "/savings/deposit", { nasabah_id: act.n.id, amount, note, date: tgl });
       toast.success(act.type === "tarik" ? "Penarikan tabungan berhasil" : "Setoran tabungan berhasil");
       setAct(null);
       setReceipt(savingReceipt(data));
@@ -79,6 +80,7 @@ export default function Tabungan() {
           <DialogHeader><DialogTitle className="font-heading">{act?.type === "tarik" ? "Penarikan" : "Setoran"} Tabungan — {act?.n.name}</DialogTitle></DialogHeader>
           <div className="text-sm">Saldo saat ini: <b className="font-mono">{rp(act?.n.savings)}</b></div>
           <Field label="Jumlah"><MoneyInput value={amount} onChange={setAmount} testid="saving-amount-input" /></Field>
+          <Field label="Tanggal Transaksi"><Input type="date" max={todayStr()} value={tgl} onChange={(e) => setTgl(e.target.value)} data-testid="saving-date-input" /></Field>
           <Field label="Keterangan"><Input value={note} onChange={(e) => setNote(e.target.value)} data-testid="saving-note-input" /></Field>
           <DialogFooter><Button className="bg-emerald-700 hover:bg-emerald-800" onClick={submit} data-testid="saving-submit-btn">Konfirmasi</Button></DialogFooter>
         </DialogContent>

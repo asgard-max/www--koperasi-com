@@ -68,7 +68,7 @@ export default function Salinan() {
 
   return (
     <div>
-      <PageHeader title="Salinan Proyek" subtitle="Duplikat sistem dengan data terpisah, fitur dan menu sama. Masuk ke salinan melalui halaman login → 'Masuk ke salinan proyek' dengan kode aksesnya."
+      <PageHeader title="Salinan Proyek" subtitle="Duplikat sistem dengan data terpisah, fitur dan menu sama. Pengguna salinan login langsung di halaman utama dengan email & sandinya; jika email terdaftar di beberapa proyek, sistem menampilkan pilihan proyek."
         actions={<Button className="bg-emerald-700 hover:bg-emerald-800" onClick={() => setForm({ ...blank })} data-testid="ws-add-btn"><Plus className="h-4 w-4 mr-1" />Buat Salinan</Button>} />
       <DataTable testid="ws-table" columns={columns} rows={rows} empty="Belum ada salinan proyek" />
       <Dialog open={!!form} onOpenChange={(o) => !o && setForm(null)}>

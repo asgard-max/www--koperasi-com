@@ -10,6 +10,7 @@ export function paymentReceipt(p) {
       ["Nasabah", p.nasabah_name],
       ["Jenis", `${KIND_LABEL[p.loan_kind] || "Pinjaman"} - ${FREQ_LABEL[p.frequency] || ""}`],
       ["Pembayaran", p.kind === "pelunasan_cepat" ? "Pelunasan Cepat" : "Angsuran"],
+      ...(p.angsuran_ke ? [["Angsuran Ke", `${p.angsuran_ke} dari ${p.tenor}`]] : []),
       ["Jumlah Bayar", rp(p.amount)],
       ["Denda", rp(p.denda)],
       ["Total Diterima", rp(p.total)],

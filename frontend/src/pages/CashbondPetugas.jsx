@@ -5,7 +5,7 @@ import { Plus } from "lucide-react";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { PageHeader, DataTable, Field, NSelect, MoneyInput, Panel, ExportBar } from "../components/common";
-import { api, errMsg, rp, fmtDate } from "../lib/api";
+import { api, errMsg, rp, fmtDate, todayStr } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 
 export default function CashbondPetugas() {
@@ -14,7 +14,7 @@ export default function CashbondPetugas() {
   const [rows, setRows] = useState([]);
   const [users, setUsers] = useState([]);
   const [pid, setPid] = useState("");
-  const [f, setF] = useState({ petugas_id: "", amount: 0, note: "" });
+  const [f, setF] = useState({ petugas_id: "", amount: 0, note: "", date: todayStr() });
   const load = useCallback(() => api.get("/cashbond/periods", { params: { petugas_id: pid || undefined } }).then((r) => setRows(r.data)), [pid]);
   useEffect(() => {
     load();
@@ -26,7 +26,7 @@ export default function CashbondPetugas() {
     try {
       await api.post("/cashbond/setoran", f);
       toast.success("Modal cashbond ditambahkan");
-      setF({ petugas_id: "", amount: 0, note: "" });
+      setF({ petugas_id: "", amount: 0, note: "", date: todayStr() });
       load();
     } catch (e) {
       toast.error(errMsg(e));
@@ -52,9 +52,10 @@ export default function CashbondPetugas() {
         actions={<ExportBar title="Cashbond Petugas" columns={columns} rows={rows} footer={[{ label: "Total", cells: { modal: sum("modal"), used: sum("used"), sisa: sum("sisa") } }]} testid="cashbond-export" />} />
       {isRoot && (
         <Panel title="Tambah Modal Cashbond" className="mb-5">
-          <div className="grid sm:grid-cols-4 gap-3 items-end">
+          <div className="grid sm:grid-cols-5 gap-3 items-end">
             <Field label="Petugas"><NSelect value={f.petugas_id} onChange={(v) => setF({ ...f, petugas_id: v })} testid="cashbond-petugas-select"><option value="">— Pilih —</option>{users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</NSelect></Field>
             <Field label="Jumlah"><MoneyInput value={f.amount} onChange={(v) => setF({ ...f, amount: v })} testid="cashbond-amount-input" /></Field>
+            <Field label="Tanggal"><Input type="date" max={todayStr()} value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} data-testid="cashbond-date-input" /></Field>
             <Field label="Catatan"><Input value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} data-testid="cashbond-note-input" /></Field>
             <Button className="bg-emerald-700 hover:bg-emerald-800" onClick={add} data-testid="cashbond-add-btn"><Plus className="h-4 w-4 mr-1" />Tambah Modal</Button>
           </div>

@@ -171,7 +171,7 @@ export default function LoanForm({ mode = "pinjaman", prev, onDone }) {
             </NSelect>
           </Field>
           <Field label="Tenor (x angsuran)"><Input type="number" min="1" value={f.tenor} onChange={(e) => set("tenor")(e.target.value)} data-testid="loan-tenor" /></Field>
-          <Field label="Tanggal Peminjaman"><Input type="date" value={f.start_date} onChange={(e) => set("start_date")(e.target.value)} data-testid="loan-start-date" /></Field>
+          <Field label="Tanggal Transaksi / Peminjaman"><Input type="date" max={todayStr()} value={f.start_date} onChange={(e) => set("start_date")(e.target.value)} data-testid="loan-start-date" /></Field>
           <Field label="Denda / Hari Terlambat"><MoneyInput value={f.denda_per_hari} onChange={set("denda_per_hari")} testid="loan-denda" /></Field>
           <FeeInput label="Biaya Administrasi" mode={f.adm_mode} value={f.adm_value} onMode={set("adm_mode")} onValue={set("adm_value")} testid="loan-adm" />
           <FeeInput label="Potongan Tabungan" mode={f.tab_mode} value={f.tab_value} onMode={set("tab_mode")} onValue={set("tab_value")} testid="loan-tab" />
