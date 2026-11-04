@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Pencil, Trash2, Plus, Search } from "lucide-react";
+import { Pencil, Trash2, Plus, Search, FolderOpen } from "lucide-react";
+import NasabahFiles from "../components/NasabahFiles";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "../components/ui/dialog";
@@ -17,6 +18,7 @@ export default function Nasabah() {
   const [q, setQ] = useState("");
   const [edit, setEdit] = useState(null);
   const [del, setDel] = useState(null);
+  const [filesOf, setFilesOf] = useState(null);
 
   const load = useCallback(() => api.get("/nasabah").then((r) => setRows(r.data)), []);
   useEffect(() => {
@@ -58,6 +60,7 @@ export default function Nasabah() {
     { key: "status", label: "Status", text: (r) => r.status, render: (r) => <StatusBadge s={r.status} /> },
     { key: "aksi", label: "Aksi", noExport: true, render: (r, i) => (
       <div className="flex gap-1">
+        <Button size="sm" variant="ghost" title="Dokumen & Foto" onClick={() => setFilesOf(r)} data-testid={`nasabah-files-btn-${i}`}><FolderOpen className="h-4 w-4 text-emerald-700" /></Button>
         <Button size="sm" variant="ghost" onClick={() => setEdit({ ...r })} data-testid={`nasabah-edit-btn-${i}`}><Pencil className="h-4 w-4" /></Button>
         <Button size="sm" variant="ghost" onClick={() => setDel(r)} data-testid={`nasabah-delete-btn-${i}`}><Trash2 className="h-4 w-4 text-red-600" /></Button>
       </div>
@@ -74,6 +77,7 @@ export default function Nasabah() {
         <Input className="pl-9 bg-white" placeholder="Cari nama, wilayah, petugas..." value={q} onChange={(e) => setQ(e.target.value)} data-testid="nasabah-search-input" />
       </div>
       <DataTable testid="nasabah-table" columns={columns} rows={shown} footer={footer} />
+      {filesOf && <NasabahFiles nasabah={filesOf} onClose={() => setFilesOf(null)} />}
       <Dialog open={!!edit} onOpenChange={(o) => !o && setEdit(null)}>
         <DialogContent className="bg-white max-w-lg" data-testid="nasabah-form-dialog">
           <DialogHeader><DialogTitle className="font-heading">{edit?.id ? "Edit Nasabah" : "Tambah Nasabah"}</DialogTitle></DialogHeader>

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
-import { ArrowDownCircle, ArrowUpCircle, Receipt as ReceiptIcon } from "lucide-react";
+import { ArrowDownCircle, ArrowUpCircle, Receipt as ReceiptIcon, Pencil, Trash2 } from "lucide-react";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "../components/ui/dialog";
@@ -18,6 +18,28 @@ export default function Tabungan() {
   const [note, setNote] = useState("");
   const [tgl, setTgl] = useState(todayStr());
   const [receipt, setReceipt] = useState(null);
+  const [editTx, setEditTx] = useState(null);
+  const [delTx, setDelTx] = useState(null);
+  const saveEdit = async () => {
+    try {
+      await api.put(`/savings/tx/${editTx.id}`, { amount: editTx.amount, note: editTx.note || "", date: editTx.date });
+      toast.success("Transaksi tabungan diperbarui");
+      setEditTx(null);
+      load();
+    } catch (e) {
+      toast.error(errMsg(e));
+    }
+  };
+  const doDelete = async () => {
+    try {
+      await api.delete(`/savings/tx/${delTx.id}`);
+      toast.success("Transaksi tabungan dihapus");
+      setDelTx(null);
+      load();
+    } catch (e) {
+      toast.error(errMsg(e));
+    }
+  };
 
   const load = useCallback(() => {
     api.get("/savings").then((r) => setNas(r.data));
@@ -58,7 +80,13 @@ export default function Tabungan() {
     { key: "setor", label: "Setor", money: true, text: (r) => (r.type === "setor" ? rp(r.amount) : ""), render: (r) => (r.type === "setor" ? rp(r.amount) : "") },
     { key: "tarik", label: "Tarik", money: true, text: (r) => (r.type === "tarik" ? rp(r.amount) : ""), render: (r) => (r.type === "tarik" ? rp(r.amount) : "") },
     { key: "balance", label: "Sisa Saldo", money: true },
-    { key: "k", label: "", noExport: true, render: (r, i) => <Button size="sm" variant="ghost" onClick={() => setReceipt(savingReceipt(r))} data-testid={`saving-receipt-btn-${i}`}><ReceiptIcon className="h-4 w-4" /></Button> },
+    { key: "k", label: "Aksi", noExport: true, render: (r, i) => (
+      <div className="flex gap-1">
+        <Button size="sm" variant="ghost" onClick={() => setReceipt(savingReceipt(r))} data-testid={`saving-receipt-btn-${i}`}><ReceiptIcon className="h-4 w-4" /></Button>
+        {r.ref === r.id && <Button size="sm" variant="ghost" onClick={() => setEditTx({ ...r })} data-testid={`saving-edit-btn-${i}`}><Pencil className="h-4 w-4" /></Button>}
+        {r.ref === r.id && <Button size="sm" variant="ghost" onClick={() => setDelTx(r)} data-testid={`saving-delete-btn-${i}`}><Trash2 className="h-4 w-4 text-red-600" /></Button>}
+      </div>
+    ) },
   ];
   const tSetor = tx.filter((t) => t.type === "setor").reduce((s, t) => s + t.amount, 0);
   const tTarik = tx.filter((t) => t.type === "tarik").reduce((s, t) => s + t.amount, 0);
@@ -68,13 +96,31 @@ export default function Tabungan() {
   return (
     <div>
       <PageHeader title="Tabungan Nasabah" subtitle="Saldo tabungan, setoran, dan penarikan. Penarikan hanya dapat dilakukan setelah seluruh pinjaman nasabah lunas." />
+      <div className="mb-4"><DateRange start={range[0]} end={range[1]} onChange={(a, b) => setRange([a, b])} testid="savings-range" /></div>
       <Panel title="Saldo Tabungan per Nasabah" className="mb-6" actions={<ExportBar title="Saldo Tabungan Nasabah" columns={nCols} rows={nas} footer={nFooter} testid="savings-export" />}>
         <DataTable testid="savings-table" columns={nCols} rows={nas} footer={nFooter} />
       </Panel>
       <Panel title="Riwayat Transaksi Tabungan" actions={<ExportBar title="Transaksi Tabungan" subtitle={`${range[0]} s/d ${range[1]}`} columns={tCols} rows={tx} footer={tFooter} testid="savings-tx-export" />}>
-        <div className="mb-3"><DateRange start={range[0]} end={range[1]} onChange={(a, b) => setRange([a, b])} testid="savings-range" /></div>
         <DataTable testid="savings-tx-table" columns={tCols} rows={tx} footer={tFooter} />
       </Panel>
+      <Dialog open={!!editTx} onOpenChange={(o) => !o && setEditTx(null)}>
+        <DialogContent className="bg-white max-w-sm" data-testid="saving-edit-dialog">
+          <DialogHeader><DialogTitle className="font-heading">Edit {editTx?.type === "tarik" ? "Penarikan" : "Setoran"} — {editTx?.nasabah_name}</DialogTitle></DialogHeader>
+          {editTx && <>
+            <Field label="Jumlah"><MoneyInput value={editTx.amount} onChange={(v) => setEditTx({ ...editTx, amount: v })} testid="saving-edit-amount" /></Field>
+            <Field label="Tanggal Transaksi"><Input type="date" max={todayStr()} value={editTx.date} onChange={(e) => setEditTx({ ...editTx, date: e.target.value })} data-testid="saving-edit-date" /></Field>
+            <Field label="Keterangan"><Input value={editTx.note || ""} onChange={(e) => setEditTx({ ...editTx, note: e.target.value })} data-testid="saving-edit-note" /></Field>
+          </>}
+          <DialogFooter><Button className="bg-emerald-700 hover:bg-emerald-800" onClick={saveEdit} data-testid="saving-edit-save-btn">Simpan</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={!!delTx} onOpenChange={(o) => !o && setDelTx(null)}>
+        <DialogContent className="bg-white max-w-sm">
+          <DialogHeader><DialogTitle>Hapus transaksi tabungan?</DialogTitle></DialogHeader>
+          <p className="text-sm text-slate-600">{delTx?.nasabah_name} — {rp(delTx?.amount)}. Saldo dan laporan keuangan ikut diperbarui.</p>
+          <DialogFooter><Button variant="destructive" onClick={doDelete} data-testid="saving-delete-confirm-btn">Hapus</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
       <Dialog open={!!act} onOpenChange={(o) => !o && setAct(null)}>
         <DialogContent className="bg-white max-w-sm" data-testid="saving-dialog">
           <DialogHeader><DialogTitle className="font-heading">{act?.type === "tarik" ? "Penarikan" : "Setoran"} Tabungan — {act?.n.name}</DialogTitle></DialogHeader>

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { CheckCircle2, Receipt as ReceiptIcon, History, Zap } from "lucide-react";
 import { DetailDialog, PayoffDialog } from "../components/LoanTable";
+import BulkPayDialog from "../components/BulkPayDialog";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "../components/ui/dialog";
@@ -64,6 +65,7 @@ export default function Pembayaran() {
   const [detail, setDetail] = useState(null);
   const [receipt, setReceipt] = useState(null);
   const [mode, setMode] = useState("all");
+  const [bulk, setBulk] = useState(false);
   const load = useCallback(() => api.get("/billing", { params: { start: range[0], end: range[1], petugas_id: pid || undefined, mode } }).then((r) => { setRows(r.data.rows); setPays(r.data.payments); }), [range, pid, mode]);
   const openDetail = async (r) => setDetail((await api.get(`/loans/${r.id}`)).data);
   useEffect(() => {
@@ -114,7 +116,8 @@ export default function Pembayaran() {
   return (
     <div>
       <PageHeader title="Pembayaran" subtitle={isRoot ? "Seluruh nasabah dengan pinjaman aktif dari semua petugas. Bayar kapan saja tanpa bergantung jatuh tempo; yang sudah dibayar pindah ke bawah." : "Seluruh nasabah aktif di wilayah kerja Anda. Bayar kapan saja tanpa bergantung jatuh tempo; yang sudah dibayar pindah ke bawah."}
-        actions={<ExportBar title="Daftar Pembayaran" subtitle={`${range[0]} s/d ${range[1]}`} columns={columns} rows={shown} footer={footer} testid="billing-export" />} />
+        actions={<><Button className="bg-amber-600 hover:bg-amber-700" onClick={() => setBulk(true)} data-testid="bulk-pay-btn">Pembayaran Massal</Button><ExportBar title="Daftar Pembayaran" subtitle={`${range[0]} s/d ${range[1]}`} columns={columns} rows={shown} footer={footer} testid="billing-export" /></>} />
+      {bulk && <BulkPayDialog initRange={range} petugasId={pid} onClose={() => setBulk(false)} onDone={() => { setBulk(false); load(); }} />}
       <div className="flex flex-wrap items-end gap-3 mb-4">
         <DateRange start={range[0]} end={range[1]} onChange={(a, b) => setRange([a, b])} testid="billing-range" />
         <Field label="Tampilkan"><NSelect value={mode} onChange={setMode} testid="billing-mode-filter" className="w-56"><option value="all">Semua nasabah aktif</option><option value="due">Jatuh tempo di rentang ini</option></NSelect></Field>

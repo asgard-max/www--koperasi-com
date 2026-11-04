@@ -13,7 +13,10 @@ import bcrypt
 from datetime import datetime, timezone, timedelta, date
 from zoneinfo import ZoneInfo
 from typing import Optional, List
-from fastapi import FastAPI, APIRouter, HTTPException, Request, Depends
+from fastapi import FastAPI, APIRouter, HTTPException, Request, Depends, UploadFile, File, Form
+from fastapi.responses import Response
+import asyncio
+import requests
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
 from pydantic import BaseModel
@@ -27,7 +30,7 @@ MAX_USERS = 20
 MAX_RANGE_DAYS = 123
 MENUS = ["dasbor", "nasabah", "pinjaman", "pembayaran", "cashbond_petugas", "cashbond_nasabah", "tabungan", "adm",
          "modal_staff", "storting", "laporan_petugas", "laporan_keuangan", "user", "salinan", "owner", "pengaturan"]
-DATA_COLS = ["nasabah", "loans", "payments", "ledger", "savings_tx", "staff_modal", "cashbond_periods", "cashbond_usage"]
+DATA_COLS = ["nasabah", "loans", "payments", "ledger", "savings_tx", "staff_modal", "cashbond_periods", "cashbond_usage", "files"]
 TYPE_LABEL = {
     "modal": "Modal Staff", "pencairan": "Pencairan Pinjaman", "pencairan_topup": "Pencairan Top Up",
     "pencairan_cashbond": "Pencairan Cashbond Nasabah", "adm": "Biaya Administrasi", "tabungan_setor": "Setoran / Potongan Tabungan",
@@ -897,6 +900,236 @@ async def deposit(body: SavingIn, u=Depends(need("tabungan"))):
     return await savings_move(u, body, "setor")
 
 
+class SavingEditIn(BaseModel):
+    amount: float
+    note: str = ""
+    date: Optional[str] = None
+
+
+async def recompute_savings(ws, nasabah_id):
+    txs = await find("savings_tx", {"ws": ws, "nasabah_id": nasabah_id}, [("ts", 1)])
+    bal, upd = 0, []
+    for t in txs:
+        bal += t["amount"] if t["type"] == "setor" else -t["amount"]
+        if bal < 0:
+            return None
+        upd.append((t["id"], bal))
+    for i, b in upd:
+        await db.savings_tx.update_one({"id": i, "ws": ws}, {"$set": {"balance": b}})
+    await db.nasabah.update_one({"id": nasabah_id, "ws": ws}, {"$set": {"savings": bal}})
+    return bal
+
+
+async def scoped_saving(u, tid):
+    t = await one("savings_tx", {"id": tid, "ws": u["ws"]})
+    if not t or not await one("nasabah", {"id": t["nasabah_id"], "ws": u["ws"], **scope_q(u)}):
+        raise HTTPException(404, "Transaksi tabungan tidak ditemukan")
+    if t.get("ref") != tid:
+        raise HTTPException(400, "Potongan tabungan dari pencairan hanya bisa diubah lewat data pinjaman")
+    return t
+
+
+@api.put("/savings/tx/{tid}")
+async def edit_saving(tid: str, body: SavingEditIn, u=Depends(need("tabungan"))):
+    t = await scoped_saving(u, tid)
+    amt = round(body.amount)
+    if amt <= 0:
+        raise HTTPException(400, "Jumlah harus lebih dari 0")
+    upd = {"amount": amt, "note": body.note}
+    if body.date and body.date != t["date"]:
+        t2 = tx_time(body.date)
+        upd.update({"date": t2.date().isoformat(), "time": t2.strftime("%H:%M:%S"), "ts": t2.isoformat()})
+    await db.savings_tx.update_one({"id": tid, "ws": u["ws"]}, {"$set": upd})
+    if await recompute_savings(u["ws"], t["nasabah_id"]) is None:
+        await db.savings_tx.update_one({"id": tid, "ws": u["ws"]}, {"$set": {k: t.get(k) for k in upd}})
+        await recompute_savings(u["ws"], t["nasabah_id"])
+        raise HTTPException(400, "Perubahan membuat saldo tabungan menjadi minus")
+    await db.ledger.update_one({"ws": u["ws"], "ref": tid}, {"$set": {
+        "amount": amt, **{k: upd[k] for k in ("date", "time", "ts") if k in upd}}})
+    return {"ok": True}
+
+
+@api.delete("/savings/tx/{tid}")
+async def delete_saving(tid: str, u=Depends(need("tabungan"))):
+    t = await scoped_saving(u, tid)
+    await db.savings_tx.delete_one({"id": tid, "ws": u["ws"]})
+    if await recompute_savings(u["ws"], t["nasabah_id"]) is None:
+        await db.savings_tx.insert_one(dict(t))
+        await recompute_savings(u["ws"], t["nasabah_id"])
+        raise HTTPException(400, "Menghapus transaksi ini membuat saldo tabungan menjadi minus")
+    await db.ledger.delete_many({"ws": u["ws"], "ref": tid})
+    return {"ok": True}
+
+
+# ---------- bulk payment ----------
+def due_in_period(ln, d1, d2):
+    dues = schedule_dates(ln)
+    a, total = ln["angsuran"], ln["total_utang"]
+    before = min(sum(1 for x in dues if x < d1) * a, total)
+    upto = min(sum(1 for x in dues if x <= d2) * a, total)
+    amt = max(0, upto - max(ln["paid_total"], before))
+    return min(amt, ln["sisa"]), sum(1 for x in dues if d1 <= x <= d2)
+
+
+@api.get("/payments/bulk-preview")
+async def bulk_preview(start: str, end: str, petugas_id: Optional[str] = None, u=Depends(need("pembayaran"))):
+    check_range(start, end)
+    d1, d2 = date.fromisoformat(start), date.fromisoformat(end)
+    q = {"ws": u["ws"], "status": "aktif", **scope_q(u)}
+    if petugas_id:
+        q["petugas_id"] = petugas_id
+    rows = []
+    for ln in await find("loans", q, [("ts", 1)]):
+        amt, cnt = due_in_period(ln, d1, d2)
+        if amt > 0:
+            rows.append({"id": ln["id"], "loan_id": ln["id"], "nasabah_name": ln["nasabah_name"], "wilayah": ln.get("wilayah", ""),
+                         "petugas_name": ln["petugas_name"], "angsuran": ln["angsuran"], "count": cnt, "amount": amt,
+                         "sisa": ln["sisa"], "frequency": ln["frequency"]})
+    return rows
+
+
+class BulkItem(BaseModel):
+    loan_id: str
+    amount: float
+
+
+class BulkIn(BaseModel):
+    items: List[BulkItem]
+    date: Optional[str] = None
+    note: str = ""
+
+
+@api.post("/payments/bulk")
+async def bulk_pay(body: BulkIn, u=Depends(need("pembayaran"))):
+    if not is_root(u):
+        await check_op(u)
+    out, errors = [], []
+    for it in body.items:
+        try:
+            ln = await scoped_loan(u, it.loan_id)
+            if ln["status"] != "aktif":
+                raise HTTPException(400, "Pinjaman tidak aktif")
+            out.append(await record_payment(u, ln, min(round(it.amount), ln["sisa"]), 0, "angsuran",
+                                            body.note or "Pembayaran massal", body.date))
+        except HTTPException as e:
+            errors.append({"loan_id": it.loan_id, "error": e.detail})
+    return {"payments": out, "errors": errors}
+
+
+@api.get("/reports/storting/detail")
+async def storting_detail(start: str, end: str, petugas_id: str, wilayah: Optional[str] = None, u=Depends(need("storting"))):
+    check_range(start, end)
+    if not is_root(u):
+        petugas_id = u["id"]
+    d1, d2 = date.fromisoformat(start), date.fromisoformat(end)
+    q = {"ws": u["ws"], "petugas_id": petugas_id, "lunas_via": {"$ne": "topup"}, **({"wilayah": wilayah} if wilayah else {})}
+    loans = await find("loans", q, [("ts", 1)])
+    pays = await find("payments", {"ws": u["ws"], "kind": "angsuran", "date": {"$gte": start, "$lte": end},
+                                   "loan_id": {"$in": [x["id"] for x in loans]}}, [("ts", 1)])
+    rows = []
+    for ln in loans:
+        target = sum(ln["angsuran"] for x in schedule_dates(ln) if d1 <= x <= d2)
+        paid = sum(p["amount"] for p in pays if p["loan_id"] == ln["id"])
+        if not target and not paid and ln["status"] != "aktif":
+            continue
+        rows.append({"id": ln["id"], "nasabah_name": ln["nasabah_name"], "wilayah": ln.get("wilayah", ""), "kind": ln["kind"],
+                     "pokok": ln["pokok"], "sisa": ln["sisa"], "status": ln["status"], "target": target, "storting": paid,
+                     "kurang": max(0, target - paid)})
+    return {"loans": rows, "payments": pays}
+
+
+# ---------- file storage (nasabah documents) ----------
+STORAGE_BASE = (os.environ.get("INTEGRATION_PROXY_URL") or "").strip() or "https://integrations.emergentagent.com"
+STORAGE_URL = STORAGE_BASE.rstrip("/") + "/objstore/api/v1/storage"
+APP_NAME = "koperasi"
+ALLOWED_FILES = {"jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png", "webp": "image/webp", "pdf": "application/pdf"}
+MAX_FILE = 10 * 1024 * 1024
+_storage_key = None
+
+
+def init_storage(force=False):
+    global _storage_key
+    if _storage_key and not force:
+        return _storage_key
+    r = requests.post(f"{STORAGE_URL}/init", json={"emergent_key": os.environ.get("EMERGENT_LLM_KEY")}, timeout=30)
+    r.raise_for_status()
+    _storage_key = r.json()["storage_key"]
+    return _storage_key
+
+
+def put_object(path, data, ctype):
+    r = requests.put(f"{STORAGE_URL}/objects/{path}", headers={"X-Storage-Key": init_storage(), "Content-Type": ctype},
+                     data=data, timeout=120)
+    if r.status_code == 404:
+        r = requests.put(f"{STORAGE_URL}/objects/{path}", headers={"X-Storage-Key": init_storage(True), "Content-Type": ctype},
+                         data=data, timeout=120)
+    r.raise_for_status()
+    return r.json()
+
+
+def get_object(path):
+    r = requests.get(f"{STORAGE_URL}/objects/{path}", headers={"X-Storage-Key": init_storage()}, timeout=60)
+    r.raise_for_status()
+    return r.content, r.headers.get("Content-Type", "application/octet-stream")
+
+
+async def scoped_nasabah(u, nid_):
+    n = await one("nasabah", {"id": nid_, "ws": u["ws"], **scope_q(u)})
+    if not n:
+        raise HTTPException(404, "Nasabah tidak ditemukan")
+    return n
+
+
+@api.post("/nasabah/{nid_}/files")
+async def upload_nasabah_file(nid_: str, file: UploadFile = File(...), label: str = Form("Lainnya"), u=Depends(need("nasabah"))):
+    n = await scoped_nasabah(u, nid_)
+    ext = (file.filename or "").rsplit(".", 1)[-1].lower() if "." in (file.filename or "") else ""
+    if ext not in ALLOWED_FILES:
+        raise HTTPException(400, "Format file harus JPG, PNG, WEBP atau PDF")
+    data = await file.read()
+    if len(data) > MAX_FILE:
+        raise HTTPException(400, "Ukuran file maksimal 10 MB")
+    path = f"{APP_NAME}/{u['ws']}/nasabah/{n['id']}/{uuid.uuid4().hex}.{ext}"
+    try:
+        res = await asyncio.to_thread(put_object, path, data, ALLOWED_FILES[ext])
+    except Exception:
+        raise HTTPException(502, "Gagal mengunggah file ke penyimpanan, coba lagi")
+    doc = {"id": nid(), "ws": u["ws"], "nasabah_id": n["id"], "nasabah_name": n["name"], "label": label,
+           "storage_path": res["path"], "original_filename": file.filename, "content_type": ALLOWED_FILES[ext],
+           "size": res.get("size", len(data)), "is_deleted": False, "uploaded_by": u["name"], "created_at": now().isoformat()}
+    await db.files.insert_one(dict(doc))
+    return doc
+
+
+@api.get("/nasabah/{nid_}/files")
+async def list_nasabah_files(nid_: str, u=Depends(need("nasabah"))):
+    await scoped_nasabah(u, nid_)
+    return await find("files", {"ws": u["ws"], "nasabah_id": nid_, "is_deleted": False}, [("created_at", 1)])
+
+
+@api.get("/files/{fid}")
+async def download_file(fid: str, u=Depends(need("nasabah"))):
+    f = await one("files", {"id": fid, "ws": u["ws"], "is_deleted": False})
+    if not f:
+        raise HTTPException(404, "File tidak ditemukan")
+    await scoped_nasabah(u, f["nasabah_id"])
+    try:
+        data, _ = await asyncio.to_thread(get_object, f["storage_path"])
+    except Exception:
+        raise HTTPException(502, "Gagal mengambil file dari penyimpanan")
+    return Response(content=data, media_type=f["content_type"])
+
+
+@api.delete("/files/{fid}")
+async def delete_file(fid: str, u=Depends(need("nasabah"))):
+    f = await one("files", {"id": fid, "ws": u["ws"], "is_deleted": False})
+    if not f:
+        raise HTTPException(404, "File tidak ditemukan")
+    await scoped_nasabah(u, f["nasabah_id"])
+    await db.files.update_one({"id": fid, "ws": u["ws"]}, {"$set": {"is_deleted": True, "deleted_by": u["name"]}})
+    return {"ok": True}
+
+
 # ---------- staff modal ----------
 @api.get("/staff-modal")
 async def list_modal(u=Depends(need("modal_staff", "dasbor"))):
@@ -1379,6 +1612,10 @@ async def startup():
                                    "password_hash": hash_pw(os.environ["ADMIN_PASSWORD"]), "role": "admin_utama",
                                    "wilayah": "", "menus": MENUS, "active": True, "created_at": now().isoformat()})
     await get_settings(MAIN)
+    try:
+        await asyncio.to_thread(init_storage)
+    except Exception as e:
+        logging.error(f"Storage init failed: {e}")
 
 
 @app.on_event("shutdown")

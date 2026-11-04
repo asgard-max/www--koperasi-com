@@ -112,7 +112,7 @@ const cellVal = (c, r, i) => {
   return r[c.key] ?? "-";
 };
 
-export const DataTable = ({ columns, rows, footer, testid = "data-table", empty = "Belum ada data", rowClass }) => (
+export const DataTable = ({ columns, rows, footer, testid = "data-table", empty = "Belum ada data", rowClass, onRowClick }) => (
   <div className="bg-white rounded-lg border border-slate-200 shadow-sm overflow-x-auto" data-testid={testid}>
     <table className="w-full text-xs md:text-sm">
       <thead className="bg-slate-50 border-b border-slate-200">
@@ -127,7 +127,7 @@ export const DataTable = ({ columns, rows, footer, testid = "data-table", empty 
           <tr><td colSpan={columns.length} className="px-3 py-10 text-center text-slate-400">{empty}</td></tr>
         )}
         {rows.map((r, i) => (
-          <tr key={r.id || i} className={`border-b border-slate-100 hover:bg-emerald-50/40 transition-colors ${rowClass ? rowClass(r) : ""}`} data-testid={`${testid}-row-${i}`}>
+          <tr key={r.id || i} onClick={onRowClick ? () => onRowClick(r) : undefined} className={`border-b border-slate-100 hover:bg-emerald-50/40 transition-colors ${onRowClick ? "cursor-pointer" : ""} ${rowClass ? rowClass(r) : ""}`} data-testid={`${testid}-row-${i}`}>
             {columns.map((c) => (
               <td key={c.key + c.label} className={`px-3 py-2 align-middle ${c.money || c.right ? "text-right font-mono whitespace-nowrap" : ""} ${c.cls || ""}`}>{cellVal(c, r, i)}</td>
             ))}
