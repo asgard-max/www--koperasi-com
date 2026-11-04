@@ -590,8 +590,8 @@ async def create_loan_core(u, body: LoanIn, nas, kind, prev=None):
     total = P + total_bunga
     angsuran = math.ceil(total / body.tenor)
     base = P - sisa_lama
-    adm = calc_amt(body.adm_mode, body.adm_value, base)
-    tab = calc_amt(body.tab_mode, body.tab_value, base)
+    adm = calc_amt(body.adm_mode, body.adm_value, P)
+    tab = calc_amt(body.tab_mode, body.tab_value, P)
     cair = base - adm - tab
     if cair < 0:
         raise HTTPException(400, "Biaya administrasi dan tabungan melebihi dana yang dicairkan")
@@ -631,7 +631,7 @@ async def create_loan_core(u, body: LoanIn, nas, kind, prev=None):
                       petugas=pet, extra={"loan_id": loan["id"], "color": body.color})
     if adm:
         rate = f"{body.adm_value:g}%" if body.adm_mode == "persen" else "nominal"
-        await post_ledger(u, "adm", "in", adm, f"Biaya adm {rate} dari Rp {base:,.0f}".replace(",", "."), nas, loan["id"],
+        await post_ledger(u, "adm", "in", adm, f"Biaya adm {rate} dari Rp {P:,.0f}".replace(",", "."), nas, loan["id"],
                           petugas=pet, extra={"loan_id": loan["id"], "pokok": P, "base": base, "rate": rate, "kind": kind})
     if tab:
         await db.nasabah.update_one({"id": nas["id"], "ws": u["ws"]}, {"$inc": {"savings": tab}})
@@ -1441,7 +1441,7 @@ async def report_storting(start: str, end: str, petugas_id: Optional[str] = None
                      "total_nasabah": sum(1 for n in nas if n["petugas_id"] == us["id"]),
                      "total_pinjaman": sum(ln["pokok"] for ln in act), "total_sisa": sum(ln["sisa"] for ln in act),
                      "target": target, "storting": storting,
-                     "kinerja": round(storting / target * 100, 1) if target else (100.0 if storting else 0.0)})
+                     "kinerja": min(100.0, round(storting / target * 100, 1)) if target else (100.0 if storting else 0.0)})
     return {"rows": rows}
 
 

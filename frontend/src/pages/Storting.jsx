@@ -71,7 +71,7 @@ export default function Storting() {
   ];
   const s = (k) => d.rows.reduce((a, r) => a + r[k], 0);
   const tgt = s("target");
-  const footer = [{ label: "Total", cells: { total_nasabah: s("total_nasabah"), total_pinjaman: s("total_pinjaman"), total_sisa: s("total_sisa"), target: tgt, storting: s("storting"), kinerja: `${tgt ? ((s("storting") / tgt) * 100).toFixed(1) : 0}%` } }];
+  const footer = [{ label: "Total", cells: { total_nasabah: s("total_nasabah"), total_pinjaman: s("total_pinjaman"), total_sisa: s("total_sisa"), target: tgt, storting: s("storting"), kinerja: `${tgt ? Math.min(100, (s("storting") / tgt) * 100).toFixed(1) : 0}%` } }];
   footer[0].cells.total_nasabah = String(footer[0].cells.total_nasabah);
 
   return (

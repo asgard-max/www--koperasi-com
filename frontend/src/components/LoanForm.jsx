@@ -27,7 +27,7 @@ const FeeInput = ({ label, mode, value, onMode, onValue, testid }) => (
 );
 
 const NewNasabahFields = ({ nb, setNb, users, isRoot }) => (
-  <div className="grid sm:grid-cols-2 gap-3 rounded-md border border-emerald-200 bg-emerald-50/40 p-3">
+  <div className="grid sm:grid-cols-2 gap-x-5 gap-y-4 rounded-lg border border-emerald-200 bg-emerald-50/40 p-4 md:p-5">
     <Field label="Nama Nasabah *"><Input value={nb.name} onChange={(e) => setNb({ ...nb, name: e.target.value })} data-testid="new-nasabah-name" /></Field>
     <Field label="No. WhatsApp"><Input value={nb.phone} onChange={(e) => setNb({ ...nb, phone: e.target.value })} placeholder="08xxxxxxxxxx" data-testid="new-nasabah-phone" /></Field>
     <Field label="NIK"><Input value={nb.nik} onChange={(e) => setNb({ ...nb, nik: e.target.value })} data-testid="new-nasabah-nik" /></Field>
@@ -45,15 +45,15 @@ const NewNasabahFields = ({ nb, setNb, users, isRoot }) => (
 );
 
 const Preview = ({ c, prev }) => (
-  <div className="rounded-lg bg-[#0B1A14] text-slate-200 p-4 space-y-1.5 text-sm" data-testid="loan-preview">
+  <div className="rounded-lg bg-[#0B1A14] text-slate-200 p-5 space-y-2.5 text-sm" data-testid="loan-preview">
     <div className="text-[11px] uppercase tracking-widest text-emerald-400 font-bold mb-2">Rincian Perhitungan</div>
     {[
       ["Pokok Pinjaman", c.P],
-      ...(prev ? [["Pelunasan Sisa Utang Lama", -c.sisaLama], ["Dasar Biaya (Sisa Pinjaman Baru)", c.base]] : []),
       ["Total Bunga", c.bunga],
       ["Total Utang", c.total],
-      ["Biaya Administrasi", -c.adm],
-      ["Potongan Tabungan", -c.tab],
+      ["Biaya Administrasi (dari pokok baru)", -c.adm],
+      ["Potongan Tabungan (dari pokok baru)", -c.tab],
+      ...(prev ? [["Pelunasan Sisa Utang Lama", -c.sisaLama]] : []),
     ].map(([k, v]) => (
       <div key={k} className="flex justify-between"><span>{k}</span><span className="font-mono">{rp(v)}</span></div>
     ))}
@@ -94,8 +94,8 @@ export default function LoanForm({ mode = "pinjaman", prev, onDone }) {
     const total = P + bunga;
     const tenor = Math.max(1, Number(f.tenor) || 1);
     const base = Math.max(0, P - sisaLama);
-    const adm = calcAmt(f.adm_mode, f.adm_value, base);
-    const tab = calcAmt(f.tab_mode, f.tab_value, base);
+    const adm = calcAmt(f.adm_mode, f.adm_value, P);
+    const tab = calcAmt(f.tab_mode, f.tab_value, P);
     return { P, sisaLama, bunga, total, angsuran: Math.ceil(total / tenor), base, adm, tab, cair: base - adm - tab };
   }, [f, prev]);
 
@@ -137,13 +137,13 @@ export default function LoanForm({ mode = "pinjaman", prev, onDone }) {
   };
 
   return (
-    <div className="grid lg:grid-cols-[1fr_340px] gap-5" data-testid={`loan-form-${mode}`}>
-      <div className="space-y-4">
+    <div className="grid lg:grid-cols-[1fr_360px] gap-6 lg:gap-8" data-testid={`loan-form-${mode}`}>
+      <div className="space-y-6">
         {mode !== "topup" && (
-          <div className="space-y-3">
+          <div className="space-y-4">
             <div className="inline-flex rounded-md border border-slate-200 p-0.5 bg-slate-50">
-              <button type="button" onClick={() => setIsNew(true)} data-testid="toggle-new-nasabah" className={`px-3 py-1.5 text-xs font-semibold rounded flex items-center gap-1 transition-colors ${isNew ? "bg-emerald-700 text-white" : "text-slate-600"}`}><UserPlus className="h-3.5 w-3.5" />Nasabah Baru</button>
-              <button type="button" onClick={() => setIsNew(false)} data-testid="toggle-existing-nasabah" className={`px-3 py-1.5 text-xs font-semibold rounded flex items-center gap-1 transition-colors ${!isNew ? "bg-emerald-700 text-white" : "text-slate-600"}`}><Users className="h-3.5 w-3.5" />Nasabah Terdaftar</button>
+              <button type="button" onClick={() => setIsNew(true)} data-testid="toggle-new-nasabah" className={`px-4 py-2 text-xs font-semibold rounded flex items-center gap-1.5 transition-colors ${isNew ? "bg-emerald-700 text-white" : "text-slate-600"}`}><UserPlus className="h-3.5 w-3.5" />Nasabah Baru</button>
+              <button type="button" onClick={() => setIsNew(false)} data-testid="toggle-existing-nasabah" className={`px-4 py-2 text-xs font-semibold rounded flex items-center gap-1.5 transition-colors ${!isNew ? "bg-emerald-700 text-white" : "text-slate-600"}`}><Users className="h-3.5 w-3.5" />Nasabah Terdaftar</button>
             </div>
             {isNew ? (
               <NewNasabahFields nb={nb} setNb={setNb} users={users} isRoot={isRoot} />
@@ -162,7 +162,7 @@ export default function LoanForm({ mode = "pinjaman", prev, onDone }) {
             Top up untuk <b>{prev.nasabah_name}</b> — sisa utang lama <b className="font-mono">{rp(prev.sisa)}</b> akan otomatis dilunasi.
           </div>
         )}
-        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-x-5 gap-y-5">
           <Field label="Jumlah Pinjaman"><MoneyInput value={f.pokok} onChange={set("pokok")} testid="loan-pokok" /></Field>
           <Field label="Bunga Flat (%)"><Input type="number" step="0.1" value={f.bunga_pct} onChange={(e) => set("bunga_pct")(e.target.value)} data-testid="loan-bunga" /></Field>
           <Field label="Jenis Angsuran">
@@ -195,7 +195,7 @@ export default function LoanForm({ mode = "pinjaman", prev, onDone }) {
           <Field label="Catatan" className="sm:col-span-2 lg:col-span-3"><Input value={f.note} onChange={(e) => set("note")(e.target.value)} data-testid="loan-note" /></Field>
         </div>
       </div>
-      <div className="space-y-3">
+      <div className="space-y-4 lg:sticky lg:top-4 self-start">
         <Preview c={c} prev={prev} />
         <Button className="w-full bg-emerald-700 hover:bg-emerald-800 h-11" onClick={() => { const er = validate(); if (er) return toast.error(er); setConfirm(true); }} data-testid="loan-submit-btn">
           {mode === "topup" ? "Ajukan Top Up" : mode === "cashbond" ? "Ajukan Cashbond" : "Ajukan Pinjaman"}
