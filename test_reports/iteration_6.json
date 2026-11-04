@@ -1,0 +1,30 @@
+{
+  "summary": "Iteration 6 tests passed for both backend and frontend. Backend: top up admin fee and savings deduction are now calculated from the new principal in both persen and nominal mode, with cair = (P - sisa_lama) - adm - tab. When adm plus tab is larger than the base, the API returns 400. Storting kinerja is capped at 100: storting was 1.5M against a 1.2M target and kinerja came back as 100.0. 27 of 27 tests passed (iteration 5 + iteration 6). Frontend: the top up preview shows 'Biaya Administrasi (dari pokok baru)' -Rp150.000 and 'Potongan Tabungan' -Rp60.000 for a new principal of 3M with an old balance of 2.4M, and preview-cair Rp390.000 matches the toast and the backend. The Daftar Pinjaman filters work. Name 'bulka' gives 1/3, petugas gives 2/3, petugas + wilayah TEST_WX gives 0/3, wilayah TEST_WX gives 1/3, and reset clears the name, petugas and wilayah filters. The status filter still works and the export receives the filtered rows. The Storting row shows 100% and the footer shows 100.0%. The BulkPayDialog race fix holds: after three quick changes to the start date, the preview showed the final range (5x) and not the initial one (1x). At 390px the Pinjaman Baru form and the filters do not overflow (scrollWidth 390).",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Top Up dialog", "issues": ["The fee mode selects are too narrow (w-28), so 'Persen %' is cut off to 'Perser'.", "The preview labels 'Biaya Administrasi (dari pokok baru)' and 'Potongan Tabungan (dari pokok baru)' wrap, which pushes the amounts onto two lines."]},
+      {"screen": "Pinjaman Baru form", "issues": ["The '(dari pokok baru)' suffix also appears on a normal new loan, where it is not relevant. Show it only when prev/topup is set."]},
+      {"screen": "Daftar Pinjaman table (1920px)", "issues": ["The table has 17 columns. At 1920px the Status and Aksi columns are off-screen and need horizontal scrolling. Consider a sticky Aksi column or fewer columns."]},
+      {"screen": "Storting", "issues": ["The admin row's Wilayah cell is empty even though that admin owns a loan with wilayah TEST_WX. Wilayah is taken only from staff_modal and user.wilayah (this behaviour existed before this change)."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter6_topup_storting.py", "/app/test_reports/pytest/pytest_iter6.xml"],
+  "action_items": [
+    "LOW: Show the '(dari pokok baru)' label only in topup mode, and widen the fee mode selects in the Top Up dialog.",
+    "LOW: Storting footer: when the total target is 0 and storting is above 0, the footer shows 0% but rows show 100%. Use the same rule in both places.",
+    "LOW: In the Pinjaman filters, if the selected petugas or wilayah is missing from the list after the status changes, the select keeps the value but has no matching option. Consider resetting it."
+  ],
+  "critical_code_review_comments": [
+    "The backend create_loan_core adm/tab calculation now uses P and matches the frontend calcAmt. This is correct.",
+    "The Storting footer uses Math.min(100, sum(storting)/sum(target)). This is fine but differs from the rows when the target is 0."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter6_topup_storting.py"],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "seed_data_creation": "All test data was created in isolated TEST workspaces (TEST_UI6_2880f8 via /app/tests/seed_iter6_ui.py, and TEST_IT6_* from the pytest fixture). Both were deleted with DELETE /api/workspaces/{id} (200). The main project's data was not touched.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run pytest with -n0 and export REACT_APP_BACKEND_URL from frontend/.env (the iter5 test needs it). test_iter6_topup_storting.py creates and tears down its own workspace. For UI tests, use seed_iter6_ui.py seed/teardown. Top up loans need loan-color (Kode Warna) to be chosen or validation blocks the submit. Navigating with page.goto(B + '/pinjaman') works."
+}

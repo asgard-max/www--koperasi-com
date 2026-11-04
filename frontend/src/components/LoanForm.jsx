@@ -13,7 +13,7 @@ const calcAmt = (mode, v, base) => (mode === "persen" ? Math.round((base * (Numb
 const FeeInput = ({ label, mode, value, onMode, onValue, testid }) => (
   <Field label={label}>
     <div className="flex gap-2">
-      <NSelect value={mode} onChange={onMode} testid={`${testid}-mode`} className="w-28">
+      <NSelect value={mode} onChange={onMode} testid={`${testid}-mode`} className="w-32 shrink-0">
         <option value="persen">Persen %</option>
         <option value="nominal">Nominal Rp</option>
       </NSelect>
@@ -51,11 +51,11 @@ const Preview = ({ c, prev }) => (
       ["Pokok Pinjaman", c.P],
       ["Total Bunga", c.bunga],
       ["Total Utang", c.total],
-      ["Biaya Administrasi (dari pokok baru)", -c.adm],
-      ["Potongan Tabungan (dari pokok baru)", -c.tab],
+      [prev ? "Adm (dari pokok baru)" : "Biaya Administrasi", -c.adm],
+      [prev ? "Tabungan (dari pokok baru)" : "Potongan Tabungan", -c.tab],
       ...(prev ? [["Pelunasan Sisa Utang Lama", -c.sisaLama]] : []),
     ].map(([k, v]) => (
-      <div key={k} className="flex justify-between"><span>{k}</span><span className="font-mono">{rp(v)}</span></div>
+      <div key={k} className="flex justify-between gap-3"><span>{k}</span><span className="font-mono whitespace-nowrap">{rp(v)}</span></div>
     ))}
     <div className="flex justify-between border-t border-white/10 pt-2"><span>Angsuran / periode</span><span className="font-mono text-amber-300 font-bold" data-testid="preview-angsuran">{rp(c.angsuran)}</span></div>
     <div className="flex justify-between text-base"><span className="font-semibold">Dana Diterima Nasabah</span><span className="font-mono text-emerald-300 font-bold" data-testid="preview-cair">{rp(c.cair)}</span></div>

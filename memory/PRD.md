@@ -52,6 +52,13 @@ Admin Utama (all access, all petugas), Admin / Petugas (menus assigned, see own/
 - File storage (Emergent object storage): nasabah documents/photos upload, view, soft delete
 - Tested iteration_5: backend 23/23, frontend 95% -> race bug in bulk preview fixed
 
+## Iteration 7 (2026-11-04)
+- Top up: biaya adm & potongan tabungan dihitung dari pokok pinjaman baru (cair = pokok - sisa lama - adm - tab)
+- Daftar Pinjaman: filter nama nasabah, petugas, wilayah (+status, reset, count; export follows filter)
+- Spacing lebih lapang di form Pinjaman Baru & Daftar Pinjaman
+- Storting kinerja dikunci maks 100% (baris + total)
+- Tested iteration_6: backend 27/27, frontend 100%; bulk preview race fix verified
+
 ## Backlog
 - P1: Cashbond-funded disbursement accounting option (currently reduces kas at disbursement; setoran is info-only)
 - P1: Dashboard card dialog date filter (currently current month)
