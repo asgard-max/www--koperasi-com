@@ -120,6 +120,12 @@ def root_only(u):
         raise HTTPException(403, "Hanya Admin Utama")
 
 
+async def main_root(u=Depends(current_user)):
+    if not is_root(u) or u["ws"] != MAIN:
+        raise HTTPException(403, "Hanya Admin Utama di proyek utama yang dapat mengelola salinan proyek")
+    return u
+
+
 async def get_settings(ws):
     s = await one("settings", {"ws": ws})
     if not s:
@@ -1527,7 +1533,7 @@ async def reset_all(body: ConfirmIn, u=Depends(need("pengaturan"))):
 
 # ---------- workspaces (salinan proyek) ----------
 @api.get("/workspaces")
-async def list_ws(u=Depends(need("salinan"))):
+async def list_ws(u=Depends(main_root)):
     rows = await find("workspaces", {"parent_ws": u["ws"]}, [("created_at", 1)])
     for w in rows:
         w["users"] = await db.users.count_documents({"ws": w["id"]})
@@ -1537,7 +1543,7 @@ async def list_ws(u=Depends(need("salinan"))):
 
 
 @api.post("/workspaces")
-async def create_ws(body: WorkspaceIn, u=Depends(need("salinan"))):
+async def create_ws(body: WorkspaceIn, u=Depends(main_root)):
     root_only(u)
     code = body.access_code.strip()
     if len(code) < 4:
@@ -1589,7 +1595,7 @@ async def update_ws(wid: str, body: CodeIn, u=Depends(current_user)):
 
 
 @api.delete("/workspaces/{wid}")
-async def delete_ws(wid: str, u=Depends(need("salinan"))):
+async def delete_ws(wid: str, u=Depends(main_root)):
     root_only(u)
     w = await one("workspaces", {"id": wid, "parent_ws": u["ws"]})
     if not w:

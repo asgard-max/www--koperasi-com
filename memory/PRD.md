@@ -67,6 +67,10 @@ Admin Utama (all access, all petugas), Admin / Petugas (menus assigned, see own/
 - FeeInput shared (common.jsx): %/Rp toggle + free typing (persen accepts comma decimals, max 100; Rp auto thousand separator); used in LoanForm & Pengaturan
 - Self-tested via screenshot
 
+## Iteration 10 (2026-11-05)
+- Salinan Proyek: list/create/delete only for Admin Utama of main project (backend `main_root` dep + frontend `can("salinan")`); copy admins lose menu & route; copy admin can still change own access code in Pengaturan
+- Self-tested (curl 403 for copy admin, 200 main; screenshot menu hidden)
+
 ## Backlog
 - P1: Cashbond-funded disbursement accounting option (currently reduces kas at disbursement; setoran is info-only)
 - P1: Dashboard card dialog date filter (currently current month)
