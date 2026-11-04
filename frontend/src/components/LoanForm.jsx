@@ -4,27 +4,12 @@ import { UserPlus, Users } from "lucide-react";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "./ui/dialog";
-import { Field, NSelect, MoneyInput, ColorSelect, ColorBadge } from "./common";
+import { Field, NSelect, MoneyInput, ColorSelect, ColorBadge, FeeInput } from "./common";
 import { api, errMsg, rp, todayStr, FREQ_LABEL, KIND_LABEL } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 
 const calcAmt = (mode, v, base) => (mode === "persen" ? Math.round((base * (Number(v) || 0)) / 100) : Math.round(Number(v) || 0));
 
-const FeeInput = ({ label, mode, value, onMode, onValue, testid }) => (
-  <Field label={label}>
-    <div className="flex gap-2">
-      <NSelect value={mode} onChange={onMode} testid={`${testid}-mode`} className="w-32 shrink-0">
-        <option value="persen">Persen %</option>
-        <option value="nominal">Nominal Rp</option>
-      </NSelect>
-      {mode === "persen" ? (
-        <Input type="number" step="0.1" value={value} onChange={(e) => onValue(e.target.value)} data-testid={`${testid}-value`} />
-      ) : (
-        <MoneyInput value={value} onChange={onValue} testid={`${testid}-value`} />
-      )}
-    </div>
-  </Field>
-);
 
 const NewNasabahFields = ({ nb, setNb, users, isRoot }) => (
   <div className="grid sm:grid-cols-2 gap-x-5 gap-y-4 rounded-lg border border-emerald-200 bg-emerald-50/40 p-4 md:p-5">

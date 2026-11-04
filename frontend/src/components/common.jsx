@@ -49,6 +49,45 @@ export const MoneyInput = ({ value, onChange, testid, ...p }) => (
   />
 );
 
+export const PercentInput = ({ value, onChange, testid, ...p }) => {
+  const [txt, setTxt] = React.useState(value ? String(value).replace(".", ",") : "");
+  React.useEffect(() => {
+    setTxt((t) => (Number(t.replace(",", ".")) === Number(value) ? t : value ? String(value).replace(".", ",") : ""));
+  }, [value]);
+  const change = (e) => {
+    const t = e.target.value.replace(/[^\d.,]/g, "").replace(/([.,].*)[.,]/, "$1");
+    setTxt(t);
+    onChange(Math.min(100, Number(t.replace(",", ".")) || 0));
+  };
+  return (
+    <div className="relative flex-1">
+      <Input data-testid={testid} inputMode="decimal" value={txt} onChange={change} placeholder="0" className="font-mono pr-8" {...p} />
+      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-sm text-slate-400 pointer-events-none">%</span>
+    </div>
+  );
+};
+
+export const FeeInput = ({ label, mode, value, onMode, onValue, testid, disabled }) => (
+  <Field label={label}>
+    <div className="flex gap-2">
+      <div className="inline-flex shrink-0 rounded-md border border-slate-200 p-0.5 bg-slate-50" data-testid={`${testid}-mode`}>
+        {[["persen", "%"], ["nominal", "Rp"]].map(([m, t]) => (
+          <button key={m} type="button" disabled={disabled} onClick={() => { if (m !== mode) { onMode(m); onValue(0); } }} data-testid={`${testid}-mode-${m}`}
+            className={`px-3 text-xs font-bold rounded transition-colors ${mode === m ? "bg-emerald-700 text-white" : "text-slate-600 hover:bg-white"}`}>{t}</button>
+        ))}
+      </div>
+      {mode === "persen" ? (
+        <PercentInput value={value} onChange={onValue} testid={`${testid}-value`} disabled={disabled} />
+      ) : (
+        <div className="relative flex-1">
+          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-slate-400 pointer-events-none">Rp</span>
+          <MoneyInput value={value} onChange={onValue} testid={`${testid}-value`} disabled={disabled} className="font-mono pl-9" />
+        </div>
+      )}
+    </div>
+  </Field>
+);
+
 const MAX_DAYS = 123;
 export const DateRange = ({ start, end, onChange, testid = "date-range" }) => {
   const set = (s, e) => {

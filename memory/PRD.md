@@ -63,6 +63,10 @@ Admin Utama (all access, all petugas), Admin / Petugas (menus assigned, see own/
 - Pengaturan: Nilai Standar Biaya Pinjaman (def_adm_mode/value, def_tab_mode/value) auto-fill form Pinjaman Baru & Cashbond Nasabah; editable per pengajuan; top up keeps previous loan values
 - Self-tested (curl + screenshot)
 
+## Iteration 9 (2026-11-05)
+- FeeInput shared (common.jsx): %/Rp toggle + free typing (persen accepts comma decimals, max 100; Rp auto thousand separator); used in LoanForm & Pengaturan
+- Self-tested via screenshot
+
 ## Backlog
 - P1: Cashbond-funded disbursement accounting option (currently reduces kas at disbursement; setoran is info-only)
 - P1: Dashboard card dialog date filter (currently current month)
