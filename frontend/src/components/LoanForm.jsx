@@ -62,21 +62,21 @@ const Preview = ({ c, prev }) => (
   </div>
 );
 
-const blank = (mode, uid) => ({
-  nasabah_id: "", pokok: 0, bunga_pct: 0, tenor: 1, frequency: "harian", adm_mode: "persen", adm_value: 0, tab_mode: "persen",
-  tab_value: 0, denda_per_hari: 0, start_date: todayStr(), color: "", source: mode === "cashbond" ? "cashbond" : "kas",
+const blank = (mode, uid, s = {}) => ({
+  nasabah_id: "", pokok: 0, bunga_pct: 0, tenor: 1, frequency: "harian", adm_mode: s.def_adm_mode || "persen", adm_value: s.def_adm_value || 0,
+  tab_mode: s.def_tab_mode || "persen", tab_value: s.def_tab_value || 0, denda_per_hari: 0, start_date: todayStr(), color: "", source: mode === "cashbond" ? "cashbond" : "kas",
   cashbond_petugas_id: uid, note: "",
 });
 const blankNb = { name: "", nik: "", phone: "", address: "", wilayah: "", petugas_id: "" };
 
 export default function LoanForm({ mode = "pinjaman", prev, onDone }) {
-  const { user, isRoot } = useAuth();
+  const { user, isRoot, settings } = useAuth();
   const [nasabah, setNasabah] = useState([]);
   const [users, setUsers] = useState([]);
   const [periods, setPeriods] = useState([]);
   const [isNew, setIsNew] = useState(true);
   const [nb, setNb] = useState(blankNb);
-  const [f, setF] = useState(() => (prev ? { ...blank(mode, user.id), bunga_pct: prev.bunga_pct, frequency: prev.frequency, tenor: prev.tenor, adm_mode: prev.adm_mode, adm_value: prev.adm_value, tab_mode: prev.tab_mode, tab_value: prev.tab_value, denda_per_hari: prev.denda_per_hari } : blank(mode, user.id)));
+  const [f, setF] = useState(() => (prev ? { ...blank(mode, user.id), bunga_pct: prev.bunga_pct, frequency: prev.frequency, tenor: prev.tenor, adm_mode: prev.adm_mode, adm_value: prev.adm_value, tab_mode: prev.tab_mode, tab_value: prev.tab_value, denda_per_hari: prev.denda_per_hari } : blank(mode, user.id, settings || {})));
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const set = (k) => (v) => setF((s) => ({ ...s, [k]: v }));
@@ -126,7 +126,7 @@ export default function LoanForm({ mode = "pinjaman", prev, onDone }) {
       const { data } = prev ? await api.post(`/loans/${prev.id}/topup`, body) : await api.post("/loans", body);
       toast.success(`${KIND_LABEL[data.kind]} berhasil dicairkan: ${rp(data.cair)}`);
       setConfirm(false);
-      setF(blank(mode, user.id));
+      setF(blank(mode, user.id, settings || {}));
       setNb(blankNb);
       onDone && onDone(data);
     } catch (e) {

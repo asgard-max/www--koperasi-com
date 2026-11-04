@@ -39,7 +39,8 @@ TYPE_LABEL = {
     "cashbond_petugas": "Setoran Cashbond Petugas", "cashbond_konfirmasi": "Konfirmasi Cashbond Petugas",
 }
 DEFAULT_SETTINGS = {"nama_koperasi": "Koperasi Simpan Pinjam", "alamat": "", "telepon": "", "logo": "",
-                    "op_enabled": False, "op_start": "", "op_end": ""}
+                    "op_enabled": False, "op_start": "", "op_end": "",
+                    "def_adm_mode": "persen", "def_adm_value": 0, "def_tab_mode": "persen", "def_tab_value": 0}
 
 app = FastAPI()
 api = APIRouter(prefix="/api")
@@ -125,7 +126,7 @@ async def get_settings(ws):
         s = {"ws": ws, **DEFAULT_SETTINGS}
         await db.settings.insert_one(dict(s))
         s.pop("_id", None)
-    return s
+    return {**DEFAULT_SETTINGS, **s}
 
 
 async def check_op(u):
@@ -346,6 +347,10 @@ class SettingsIn(BaseModel):
     op_enabled: Optional[bool] = None
     op_start: Optional[str] = None
     op_end: Optional[str] = None
+    def_adm_mode: Optional[str] = None
+    def_adm_value: Optional[float] = None
+    def_tab_mode: Optional[str] = None
+    def_tab_value: Optional[float] = None
 
 
 class WorkspaceIn(BaseModel):
@@ -1495,6 +1500,12 @@ async def read_settings(u=Depends(current_user)):
 async def write_settings(body: SettingsIn, u=Depends(need("pengaturan"))):
     root_only(u)
     upd = {k: v for k, v in body.model_dump().items() if v is not None}
+    for m in ("def_adm_mode", "def_tab_mode"):
+        if m in upd and upd[m] not in ("persen", "nominal"):
+            raise HTTPException(400, "Mode biaya tidak valid")
+    for v in ("def_adm_value", "def_tab_value"):
+        if v in upd and upd[v] < 0:
+            raise HTTPException(400, "Nilai default tidak boleh negatif")
     if upd.get("logo") and len(upd["logo"]) > 1_500_000:
         raise HTTPException(400, "Ukuran logo terlalu besar (maks 1 MB)")
     await get_settings(u["ws"])

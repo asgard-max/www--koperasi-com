@@ -4,7 +4,7 @@ import { Upload, Save, AlertOctagon } from "lucide-react";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Switch } from "../components/ui/switch";
-import { PageHeader, Field, Panel } from "../components/common";
+import { PageHeader, Field, Panel, NSelect, MoneyInput } from "../components/common";
 import { api, errMsg, fmtDate } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 
@@ -96,6 +96,27 @@ export default function Pengaturan() {
             <div><Button className="bg-emerald-700 hover:bg-emerald-800" onClick={() => save({ nama_koperasi: f.nama_koperasi, alamat: f.alamat, telepon: f.telepon })} disabled={dis} data-testid="settings-save-btn"><Save className="h-4 w-4 mr-1" />Simpan</Button></div>
           </div>
         </div>
+      </Panel>
+      <Panel title="Nilai Standar Biaya Pinjaman">
+        <p className="text-sm text-slate-500 mb-4">Terisi otomatis di form Pinjaman Baru dan Cashbond Nasabah, dihitung dari pokok pinjaman. Petugas tetap bisa mengubahnya di setiap pengajuan.</p>
+        <div className="grid sm:grid-cols-2 gap-5">
+          {[["adm", "Biaya Administrasi"], ["tab", "Potongan Tabungan"]].map(([k, label]) => (
+            <Field key={k} label={`${label} Standar`}>
+              <div className="flex gap-2">
+                <NSelect value={f[`def_${k}_mode`] || "persen"} onChange={(v) => setF({ ...f, [`def_${k}_mode`]: v })} disabled={dis} testid={`settings-def-${k}-mode`} className="w-32 shrink-0">
+                  <option value="persen">Persen %</option>
+                  <option value="nominal">Nominal Rp</option>
+                </NSelect>
+                {(f[`def_${k}_mode`] || "persen") === "persen" ? (
+                  <Input type="number" step="0.1" min="0" value={f[`def_${k}_value`] ?? 0} onChange={(e) => setF({ ...f, [`def_${k}_value`]: e.target.value })} disabled={dis} data-testid={`settings-def-${k}-value`} />
+                ) : (
+                  <MoneyInput value={f[`def_${k}_value`] || 0} onChange={(v) => setF({ ...f, [`def_${k}_value`]: v })} testid={`settings-def-${k}-value`} />
+                )}
+              </div>
+            </Field>
+          ))}
+        </div>
+        <Button className="mt-4 bg-emerald-700 hover:bg-emerald-800" disabled={dis} data-testid="settings-def-save-btn" onClick={() => save({ def_adm_mode: f.def_adm_mode || "persen", def_adm_value: Number(f.def_adm_value) || 0, def_tab_mode: f.def_tab_mode || "persen", def_tab_value: Number(f.def_tab_value) || 0 })}><Save className="h-4 w-4 mr-1" />Simpan Nilai Standar</Button>
       </Panel>
       <Panel title="Jadwal Operasional">
         <p className="text-sm text-slate-500 mb-3">Jika diaktifkan, transaksi (pencairan, pembayaran, tabungan) hanya dapat dilakukan di antara tanggal berikut.</p>
