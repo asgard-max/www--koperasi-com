@@ -15,9 +15,11 @@ export default function BulkPayDialog({ initRange, petugasId, onClose, onDone })
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
+    let stale = false;
     api.get("/payments/bulk-preview", { params: { start: range[0], end: range[1], petugas_id: petugasId || undefined } })
-      .then((r) => { setRows(r.data); setSel(r.data.map((x) => x.loan_id)); })
-      .catch((e) => toast.error(errMsg(e)));
+      .then((r) => { if (!stale) { setRows(r.data); setSel(r.data.map((x) => x.loan_id)); } })
+      .catch((e) => { if (!stale) toast.error(errMsg(e)); });
+    return () => { stale = true; };
   }, [range, petugasId]);
 
   const chosen = rows.filter((r) => sel.includes(r.loan_id));

@@ -61,6 +61,7 @@ export default function NasabahFiles({ nasabah, onClose }) {
     }
   };
   const remove = async (f) => {
+    if (!window.confirm(`Hapus file ${f.label} (${f.original_filename})?`)) return;
     try {
       await api.delete(`/files/${f.id}`);
       toast.success("File dihapus");

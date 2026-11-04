@@ -44,6 +44,14 @@ Admin Utama (all access, all petugas), Admin / Petugas (menus assigned, see own/
 - Loan detail full export (ringkasan + jadwal + pembayaran) Excel/PDF/Word
 - Tested iteration_4 (backend 18/19 → orphan nasabah fixed after; frontend overflow fixed)
 
+## Iteration 6 (2026-11-04)
+- Clean login page (email + sandi only)
+- Pembayaran Massal (bulk preview by date range + bulk confirm)
+- Storting row click -> detail dialog with export
+- Tabungan manual tx edit/delete with balance recompute + top date range
+- File storage (Emergent object storage): nasabah documents/photos upload, view, soft delete
+- Tested iteration_5: backend 23/23, frontend 95% -> race bug in bulk preview fixed
+
 ## Backlog
 - P1: Cashbond-funded disbursement accounting option (currently reduces kas at disbursement; setoran is info-only)
 - P1: Dashboard card dialog date filter (currently current month)

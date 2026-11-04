@@ -1,0 +1,32 @@
+{
+  "summary": "Frontend-only retest of iteration-5 features in an isolated TEST workspace (TEST_UI6_*, created via main admin API, seeded via /app/tests/seed_iter6_ui.py, deleted at end -> 200). Login (email+password+Masuk only), Pembayaran Massal, Storting detail dialog + exports, Tabungan range/edit/delete, Nasabah files upload/thumbnail/open/delete all work end-to-end. One real bug found: race condition in BulkPayDialog preview where a stale response overwrites the newer range, so the rows/amounts shown do not match the selected date range.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "BulkPayDialog", "issue": "Out-of-order responses. The dialog fetches preview for initRange (today..today) on mount. If the user changes bulk-range-start before that request returns, the older today-only response can arrive last and overwrite the rows. Reproduced: the dialog showed Dari 01/11 to 05/11 but the rows said '1x Harian Rp120.000' when they should have said '5x Rp480.000'. Confirming that recorded only 1 installment per loan, a wrong amount for the visible range. The network log showed responses in the order 11-05..11-05, 11-01..11-05, 11-05..11-05. Fix: in the useEffect, set `let stale=false; ...then(r=>{ if(!stale){setRows..;setSel..} }); return ()=>{stale=true}` (or use an AbortController).", "selector": "[data-testid='bulk-table'], [data-testid='bulk-range-start']", "priority": "HIGH"},
+      {"component": "Storting detail - payments table", "issue": "The 'Angsuran Ke' column shows only '1' or '2-5', without ' dari N'. The column has a text() for export but no render(), so it is inconsistent with the kwitansi-table, which shows '2-5 dari 10'.", "selector": "[data-testid='storting-detail-payments']", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Nasabah files dialog", "issues": ["file-delete-<id> deletes right away, with no confirmation (every other delete in the app asks for confirmation)."]}
+    ]
+  },
+  "test_report_links": ["/app/tests/seed_iter6_ui.py"],
+  "action_items": [
+    "HIGH: Fix the stale-response race in BulkPayDialog useEffect (ignore flag or AbortController). Consider the same guard in the Pembayaran/Tabungan/Storting load effects that depend on range.",
+    "LOW: Add render for angsuran_ke in Storting detail pCols to show 'X-Y dari N'.",
+    "LOW: Add a confirm step before deleting a nasabah file."
+  ],
+  "critical_code_review_comments": [
+    "BulkPayDialog/Pembayaran/Tabungan/Storting: range-driven useEffect fetches have no cancellation, so fast changes can display data for a range other than the one selected. This matters most in BulkPayDialog because the stale rows get submitted.",
+    "NasabahFiles.open: URL.createObjectURL for window.open is never revoked (minor memory leak).",
+    "NasabahFiles Thumb: the effect depends on the [f] object, so every load() re-downloads every image thumbnail. Depend on f.id instead.",
+    "Tabungan edit: after an edit the tx time becomes the edit time (the date changed to 03/11 and the time to 00:27:35). Check that this is intended."
+  ],
+  "updated_files": ["/app/tests/seed_iter6_ui.py"],
+  "success_rate": {"backend": "skipped (frontend only)", "frontend": "95% (all 5 feature flows pass; 1 HIGH race bug in bulk preview)"},
+  "seed_data_creation": "Created TEST workspace ws_4a46604e827c (admin test_ui656acbf@test.com / Test@1234), with a petugas, modal, 2 harian loans (start D-5, tenor 10) and 1 nasabah with a deposit. Whole workspace deleted at the end (200). Main and SAMILIS workspaces were not touched.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Use `python /app/tests/seed_iter6_ui.py seed` to create an isolated TEST workspace (it prints the ws id, email, pw, loans, sn) and `teardown <ws_id>` to remove it. To reproduce the bulk race: open bulk-pay-btn and fill bulk-range-start immediately. To retest, fill without waiting and check that the rows show 5x / Rp480.000. Verified OK: login page shows only the inputs and the Masuk button, with no img; bulk checkboxes, toggle-all and confirm work and the list refreshes; kwitansi shows '2-5 dari 10'; storting row click opens the detail with both tables and the Excel/PDF/Word downloads work; savings-range filters; edit/delete appear only on manual tx and not on Potongan rows; file upload (Jaminan label), blob thumbnail, open in new tab and delete all work."
+}

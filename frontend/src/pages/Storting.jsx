@@ -16,7 +16,7 @@ const StortingDetail = ({ det, range, onClose }) => {
   const pCols = [
     { key: "_no", label: "No" }, { key: "date", label: "Tanggal", text: (r) => `${fmtDate(r.date)} ${r.time}`, render: (r) => `${fmtDate(r.date)} ${r.time}` },
     { key: "receipt_no", label: "No Kwitansi" }, { key: "nasabah_name", label: "Nasabah" },
-    { key: "angsuran_ke", label: "Angsuran Ke", text: (r) => (r.angsuran_ke ? `${r.angsuran_ke} dari ${r.tenor}` : "-") },
+    { key: "angsuran_ke", label: "Angsuran Ke", text: (r) => (r.angsuran_ke ? `${r.angsuran_ke} dari ${r.tenor}` : "-"), render: (r) => (r.angsuran_ke ? `${r.angsuran_ke} dari ${r.tenor}` : "-") },
     { key: "petugas_name", label: "Input oleh" }, { key: "amount", label: "Jumlah", money: true },
   ];
   const s = (arr, k) => arr.reduce((a, r) => a + r[k], 0);
