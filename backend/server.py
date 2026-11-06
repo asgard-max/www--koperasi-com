@@ -794,7 +794,7 @@ async def record_payment(u, ln, amount, denda, kind, note, when=None):
 
 
 @api.post("/payments")
-async def pay(body: PayIn, u=Depends(need("pembayaran"))):
+async def pay(body: PayIn, u=Depends(need("pembayaran", "buku_cicilan"))):
     if not is_root(u):
         await check_op(u)
     ln = await scoped_loan(u, body.loan_id)

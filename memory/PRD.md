@@ -71,6 +71,13 @@ Admin Utama (all access, all petugas), Admin / Petugas (menus assigned, see own/
 - Salinan Proyek: list/create/delete only for Admin Utama of main project (backend `main_root` dep + frontend `can("salinan")`); copy admins lose menu & route; copy admin can still change own access code in Pengaturan
 - Self-tested (curl 403 for copy admin, 200 main; screenshot menu hidden)
 
+## Iteration 11 (2026-11-06)
+- New menu Buku Cicilan (below Pembayaran, key buku_cicilan; also accessible to users with pembayaran): paper-book grid No|Tgl|Nama Nasabah|PJM|Ags|Saldo|1..30|Ket, single sticky header, sticky left cols, Jumlah footer (real-time totals incl. per column)
+- All active loans (old + new) auto-listed; Saldo = pokok x 20% fixed; columns 1-30 = cicilan ke-N in order (payments)
+- Input: click next (amber) cell or Input Cicilan button (pilih nasabah → tanggal + nominal); creates real payment (POST /payments allows buku_cicilan) + kwitansi
+- Ket editable (PUT /api/buku-cicilan/{lid}/ket); filters petugas (root), wilayah, status, name; export Excel/PDF/Word
+- Tested iteration_7: backend 10/11 (payments 403 for buku-only user → fixed), frontend 100%; UI polish fixed (next-cell only clickable, sticky borders, mobile sticky, zero totals)
+
 ## Backlog
 - P1: Cashbond-funded disbursement accounting option (currently reduces kas at disbursement; setoran is info-only)
 - P1: Dashboard card dialog date filter (currently current month)

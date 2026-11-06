@@ -1,0 +1,37 @@
+{
+  "summary": "Iteration 7 tested Buku Cicilan in the backend and frontend, using isolated TEST workspaces only. Backend: 10 of 11 tests passed. These cover: loans appear with Saldo = pokok x 20% (fixed) and Ags 40.000 for 1M/20%/30x; payments fill cells in order with the receipt_no; sisa decreases; the ledger records the angsuran; Ket is trimmed and persists, and returns 404 for an unknown loan; the petugas, wilayah, status and combined filters work; petugas scope is enforced (rows, ket on another petugas's loan returns 404, the petugas_id param cannot widen scope); a user without the menu gets 403; status lunas works after 30 payments, Saldo stays at 200.000, and paying a lunas loan returns 400. The one failure: a user whose only menu is buku_cicilan (no pembayaran) can view the book but POST /payments returns 403. Frontend: all checks passed. Buku Cicilan sits directly below Pembayaran and the route is /buku-cicilan. The header is one aligned row (No|Tgl|Nama Nasabah|PJM|Ags|Saldo|1..30|Ket). A loan created through the Pengajuan Pinjaman UI showed up with Saldo 200.000 and Ags 40.000, and the totals went from 2.000.000/80.000/400.000 to 3.000.000/120.000/600.000. Clicking a cell opens the input dialog with the nasabah preset and disabled; after submit the cell shows 45.000, the receipt opens, and Daftar Pinjaman shows terbayar 45.000 and sisa 1.155.000. In Input Cicilan, date and amount stay hidden and submit stays disabled until a nasabah is selected; a backdated entry worked. The cell-info dialog and receipt work. Ket persisted after reload. The name, petugas, wilayah and status filters work, and the summary and footer recalculate. On the Petugas login the petugas filter is hidden, only own-scope rows and wilayah are shown, and the petugas can pay. At 390px the page has no overflow (scrollWidth 390) and the grid scrolls internally. The sticky columns did not overlap.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/payments", "issue": "This endpoint requires need('pembayaran'). A user given only the 'buku_cicilan' menu (it exists in MENUS and the user form) can open Buku Cicilan, but the Input Cicilan submit returns 403 'Anda tidak memiliki akses ke menu ini'. Either allow need('pembayaran','buku_cicilan') on POST /payments, or hide or disable input when the user lacks pembayaran."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "BukuGrid Cell", "issue": "Clicking any empty cell, for example column 3 when the next column is 2, opens the input dialog. The payment is then written into the next column, not the clicked one. This could confuse users. Consider allowing clicks only on the next cell (the amber one), or showing in the dialog that the entry goes to 'kolom ke-N'. The info box does show 'Kolom cicilan ke'.", "selector": "buku-cell-{lid}-{n}", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Buku Cicilan mobile 390px", "issues": ["The three sticky left columns are 294px wide inside a 356px grid. Only about 60px is left for the PJM and 1..30 columns, so horizontal scrolling shows very little. Consider making only No and Nama sticky on small screens, or narrowing them."]},
+      {"screen": "Buku Cicilan grid (desktop)", "issues": ["After scrolling horizontally, the vertical borders between the sticky No, Tgl and Nama cells disappear (border-collapse with position:sticky). Use box-shadow or border-separate for the sticky cells.", "The amber highlight on the 'next' cell does not fill the whole td: it is a small inset box, not the full cell.", "With 0 rows (for example the Lunas filter), the footer total cells are blank instead of 0."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter7_buku_cicilan.py", "/app/test_reports/pytest/pytest_iter7.xml", "/app/tests/seed_iter7_ui.py"],
+  "action_items": [
+    "MEDIUM: Make buku_cicilan-only users able to input cicilan by adding 'buku_cicilan' to need() on POST /payments (and check_op still applies). Otherwise, hide the Input Cicilan button and cell input for users without pembayaran.",
+    "LOW: On mobile, reduce the width of the sticky columns in BukuGrid.",
+    "LOW: Fix the sticky column borders, and restrict input clicks to the next cell or label them clearly."
+  ],
+  "critical_code_review_comments": [
+    "GET /buku-cicilan loads all payments for all loans with no pagination. This is fine for now but will grow with history. Consider projecting only the needed fields (amount, date, time, receipt_no, angsuran_ke, petugas_name).",
+    "Cells are ordered by ts. Because a backdated payment gets ts on its backdated date, entering it after later payments places it in an earlier column. This is chronologically correct, but it means 'each payment fills the next column in order of entry' does not strictly hold.",
+    "Payoff (pelunasan_cepat) payments also fill a cell. This is probably intended.",
+    "The page polls every 20s, and the input dialog's rows list can refresh during input. This is fine because lid is kept."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter7_buku_cicilan.py", "/app/tests/seed_iter7_ui.py"],
+  "success_rate": {"backend": "91% (10/11)", "frontend": "100%"},
+  "seed_data_creation": "All data was created in isolated TEST workspaces: TEST_BK_* from the pytest fixture, and TEST_UI7_c73d1b (ws_c2f5408a8628) from seed_iter7_ui.py. Both were deleted with DELETE /api/workspaces/{id}, which returned 200. Real main-project data (NURHASANAH, YULIPITA and the others) was not touched.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run with: cd /app/backend && python -m pytest tests/test_iter7_buku_cicilan.py -n0. The test creates and tears down its own workspace. For the UI, run python /app/tests/seed_iter7_ui.py seed, then log in with the printed root email and password (Test@1234), then run teardown <ws>. A loan of 1M at 20% for 30x harian gives Ags 40.000 and Saldo 200.000."
+}
