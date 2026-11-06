@@ -861,7 +861,8 @@ class KetIn(BaseModel):
 
 @api.get("/buku-cicilan")
 async def buku_cicilan(petugas_id: Optional[str] = None, wilayah: Optional[str] = None, status: Optional[str] = "aktif",
-                       u=Depends(need("buku_cicilan", "pembayaran"))):
+                       month: Optional[str] = None, u=Depends(need("buku_cicilan", "pembayaran"))):
+    month = month or datetime.now(TZ).strftime("%Y-%m")
     q = {"ws": u["ws"], "lunas_via": {"$ne": "topup"}, **scope_q(u)}
     if status:
         q["status"] = status
@@ -870,18 +871,20 @@ async def buku_cicilan(petugas_id: Optional[str] = None, wilayah: Optional[str] 
     if wilayah:
         q["wilayah"] = wilayah
     loans = await find("loans", q, [("date", 1), ("ts", 1)])
-    pays = await find("payments", {"ws": u["ws"], "loan_id": {"$in": [x["id"] for x in loans]}}, [("ts", 1)])
+    pays = await find("payments", {"ws": u["ws"], "loan_id": {"$in": [x["id"] for x in loans]}, "date": {"$regex": f"^{month}"}}, [("ts", 1)])
     by = {}
     for p in pays:
         by.setdefault(p["loan_id"], []).append(p)
     rows = []
     for ln in loans:
-        ps = by.get(ln["id"], [])
+        cells = [[] for _ in range(31)]
+        for p in by.get(ln["id"], []):
+            cells[int(p["date"][8:10]) - 1].append(p)
         rows.append({"loan_id": ln["id"], "date": ln["date"], "nasabah_id": ln["nasabah_id"], "nasabah_name": ln["nasabah_name"],
                      "petugas_id": ln["petugas_id"], "petugas_name": ln["petugas_name"], "wilayah": ln.get("wilayah", ""),
-                     "kind": ln["kind"], "pokok": ln["pokok"], "angsuran": ln["angsuran"], "saldo": round(ln["pokok"] * 0.2),
+                     "kind": ln["kind"], "pokok": ln["pokok"], "angsuran": ln["angsuran"], "saldo": ln["total_utang"],
                      "tenor": ln["tenor"], "sisa": ln["sisa"], "status": ln["status"], "total_utang": ln["total_utang"],
-                     "ket": ln.get("buku_ket", ""), "cells": ps[:30], "extra": ps[30:]})
+                     "ket": ln.get("buku_ket", ""), "cells": cells[:30], "extra": cells[30]})
     return rows
 
 

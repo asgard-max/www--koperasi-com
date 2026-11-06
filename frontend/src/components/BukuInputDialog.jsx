@@ -16,7 +16,7 @@ export default function BukuInputDialog({ open, rows, preset, onClose, onDone })
   useEffect(() => {
     if (open) {
       setLid(preset?.loan_id || "");
-      setDate(todayStr());
+      setDate(preset?.date || todayStr());
     }
   }, [open, preset]);
   useEffect(() => {
@@ -53,7 +53,7 @@ export default function BukuInputDialog({ open, rows, preset, onClose, onDone })
           {row ? (
             <>
               <div className="rounded-md bg-slate-50 border border-slate-200 p-3 text-xs grid grid-cols-2 gap-1" data-testid="buku-input-info">
-                <span>Kolom cicilan ke</span><b className="text-right">{row.cells.length + 1}</b>
+                <span>Masuk ke kolom tanggal</span><b className="text-right">{Number(date.slice(8, 10)) === 31 ? "31 (Ket)" : Number(date.slice(8, 10))} · {fmtDate(date)}</b>
                 <span>Angsuran harian</span><b className="text-right font-mono">{rp(row.angsuran)}</b>
                 <span>Sisa utang</span><b className="text-right font-mono">{rp(row.sisa)}</b>
               </div>
