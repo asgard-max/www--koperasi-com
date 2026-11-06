@@ -1,0 +1,36 @@
+{
+  "summary": "Iteration 10 tested the new Storting paper-book report. All tests ran in isolated TEST workspaces, and the main DB was not touched. Backend: 9/9 pytest tests pass. GET /api/reports/storting returns {month,nama,wilayah,saldo,editable,rows}, with one row per day of the month and future=true for days after today. Invalid months (2026-13, abc, 2026-1, 2026-00) return 400. A non-root user is forced to their own petugas_id. The test data used today's loans A (1jt, 20%, 20x, adm 5%) and B (100rb, adm 5rb, tab 3rb, paid off today), loan C (200rb on day 2, topped up today to 500rb), a 60rb payment, a 3rb savings withdrawal and a 250rb cashbond setoran. Today's row matched every expected value exactly: ang_m=2 (top up excluded), ang_k=1 (lunas via topup excluded), ang_j=2, tg_m=120000, tg_k=30000, tg_j=110000, drop_h=1.6jt, drop_j=1.8jt, adm_h=55000, tab_k=3000, st_h=160000, kasbon=250000. Day 2 and the days before today are correct. Saldo = 3.615.000 (modal + in - out), also with wilayah=TEST_W1; wilayah TEST_W2 gives 0. PUT /manual upserts (the 2nd PUT overwrites). A negative value or a bad date returns 400. A petugas writing another user's data gets 403; writing their own works. The old /storting/detail endpoint returns 404. UI at 1920: the title shows the koperasi name with logos, and the NAMA/BULAN/TAHUN/SALDO heads are correct. The two-level header aligns: group colspans sum to 18 = body cells = footer cells. There are 30 rows, and future rows are greyed (bg-slate-50 text-slate-300) and empty. Footer totals: sums for the harian columns and the last value for the Jumlah columns. With 'Semua petugas' the tunai/tf cells are disabled. After selecting a petugas, today's cell is enabled and future cells are disabled. The dialog opens with the date, saves 150.000/75.000, closes, shows the values and totals, and pre-fills when reopened. The wilayah and month filters work (October has 31 rows and empty totals). Excel, PDF and Word all download. Mobile 390: document scrollWidth is 390 and the table scrolls internally (322/1393), with no element overflowing outside the table.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "PUT/GET /api/reports/storting/manual", "issue": "Manual Tunai/TF rows are keyed by wilayah. An entry saved with 'Semua wilayah' (wilayah='') is not shown when a wilayah filter is selected; UI-verified: 150.000 disappeared under TEST_W1. With no wilayah filter, the GET sums every wilayah's row, so the same day can be counted twice (one '' entry plus one per-wilayah entry)."},
+      {"endpoint": "GET /api/reports/storting", "issue": "SALDO is always the current all-time balance and ignores the selected month (October showed Rp 4.110.000 while all activity was in November). If the paper book means the month-end balance, limit it to ledger/modal entries dated on or before the month end."},
+      {"endpoint": "PUT /api/reports/storting/manual", "issue": "Root can save data for a petugas_id that does not exist in the workspace (no check). Also, a petugas can save to another wilayah's key."},
+      {"endpoint": "GET /api/reports/storting", "issue": "Kasbon (cashbond_petugas) is not filtered by wilayah, while the other columns are. This may be intended."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Storting filters", "issues": ["Bulan uses the browser's native input type=month, not a shadcn picker.", "Exports do not include the footer totals row (ExportBar gets no 'footer'), so the exported book has no JML line."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter10_storting_book.py", "/app/test_reports/pytest/pytest_iter10.xml", "/app/tests/seed_iter10_ui.py"],
+  "action_items": [
+    "LOW: Decide how Tunai/TF relates to wilayah. Either always store with the selected wilayah and show it under 'Semua wilayah', or ignore wilayah for manual entries, so values do not vanish or double-count.",
+    "LOW: Consider making SALDO month-aware (balance as of the month end) for past months.",
+    "LOW: Pass the totals as 'footer' to ExportBar so Excel/PDF/Word include the JML row.",
+    "LOW: Validate that petugas_id exists in the workspace in PUT /reports/storting/manual."
+  ],
+  "critical_code_review_comments": [
+    "report_storting loops over the loans list three times per day (new/done/act). That is O(days*loans) in Python. It is fine for now, but with thousands of loans consider pre-bucketing by date.",
+    "report_storting loads every loan for the workspace/petugas (not limited to the month) to compute the active count. This is correct, but it fetches full documents; add a projection."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter10_storting_book.py", "/app/tests/seed_iter10_ui.py"],
+  "success_rate": {"backend": "100% (9/9)", "frontend": "100% (all requested flows pass; minor design notes only)"},
+  "seed_data_creation": "The pytest fixture created and deleted the TEST_ST10_* workspace (DELETE returned 200). The UI seed created TEST_UI10_d76a94 (ws_5183077adb07) and it was deleted with teardown ({'ok': True}). No main-project data was touched.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: cd /app/backend && python -m pytest tests/test_iter10_storting_book.py -n0. It needs today >= the 3rd of the month (server date is Nov 2026), and it creates and tears down its own workspace. For the UI, run python /app/tests/seed_iter10_ui.py seed, log in with the printed email and Test@1234, go to /storting, then run teardown <ws>. tests/test_iter8_buku_calendar.py is obsolete."
+}

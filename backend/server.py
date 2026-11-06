@@ -1483,9 +1483,9 @@ async def report_storting(month: Optional[str] = None, petugas_id: Optional[str]
     pays = await find("payments", {"ws": ws, "loan_id": {"$in": [x["id"] for x in loans]}, "date": rng}, proj={"amount": 1, "date": 1})
     tarik = await find("ledger", {"ws": ws, **pq, **wq, "type": "penarikan_tabungan", "date": rng}, proj={"amount": 1, "date": 1})
     kas = await find("ledger", {"ws": ws, **pq, "type": "cashbond_petugas", "date": rng}, proj={"amount": 1, "date": 1})
-    man = await find("storting_manual", {"ws": ws, **pq, **wq, "date": rng})
-    modal = await find("staff_modal", {"ws": ws, **pq, **wq}, proj={"amount": 1})
-    led = await find("ledger", {"ws": ws, **pq, **wq, "direction": {"$in": ["in", "out"]}}, proj={"direction": 1, "amount": 1, "type": 1})
+    man = await find("storting_manual", {"ws": ws, **pq, "date": rng})
+    modal = await find("staff_modal", {"ws": ws, **pq, **wq, "date": {"$lte": e}}, proj={"amount": 1})
+    led = await find("ledger", {"ws": ws, **pq, **wq, "direction": {"$in": ["in", "out"]}, "date": {"$lte": e}}, proj={"direction": 1, "amount": 1, "type": 1})
     saldo = sum(m["amount"] for m in modal) + sum(x["amount"] if x["direction"] == "in" else -x["amount"] for x in led if x["type"] != "modal")
     nama = "Semua Petugas"
     if petugas_id:
@@ -1530,7 +1530,9 @@ async def storting_manual(body: StortingManualIn, u=Depends(need("storting"))):
         raise HTTPException(400, "Format tanggal tidak valid")
     if body.tunai < 0 or body.tf < 0:
         raise HTTPException(400, "Nominal tidak boleh negatif")
-    key = {"ws": u["ws"], "petugas_id": body.petugas_id, "wilayah": body.wilayah, "date": body.date}
+    if not await one("users", {"id": body.petugas_id, "ws": u["ws"]}):
+        raise HTTPException(404, "Petugas tidak ditemukan")
+    key = {"ws": u["ws"], "petugas_id": body.petugas_id, "date": body.date}
     await db.storting_manual.update_one(key, {"$set": {**key, "tunai": round(body.tunai), "tf": round(body.tf),
                                                        "input_by": u["name"], "ts": now().isoformat()}}, upsert=True)
     return {"ok": True}

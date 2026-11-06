@@ -136,12 +136,15 @@ export default function Storting() {
       toast.error(errMsg(e));
     }
   };
+  const live = d ? d.rows.filter((r) => !r.future) : [];
+  const lastRow = live[live.length - 1] || {};
+  const foot = [{ label: "Jml", cells: Object.fromEntries([...SUM_KEYS.map((k) => [k, live.reduce((s, r) => s + r[k], 0)]), ...LAST_KEYS.map((k) => [k, lastRow[k] || 0])]) }];
   const sub = d ? `Nama ${d.nama}${d.wilayah ? ` (${d.wilayah})` : ""} · Bulan ${d.month} · Saldo ${rp(d.saldo)}` : "";
 
   return (
     <div className="space-y-5">
       <PageHeader title="Storting" subtitle="Buku storting harian per petugas: anggota, target, dropan, administrasi, tabungan, storting, kasbon, tunai dan TF."
-        actions={d && <ExportBar title={`Storting ${settings?.nama_koperasi || ""}`} subtitle={sub} columns={exportCols} rows={d.rows.filter((r) => !r.future)} testid="storting-export" />} />
+        actions={d && <ExportBar title={`Storting ${settings?.nama_koperasi || ""}`} subtitle={sub} columns={exportCols} rows={live} footer={foot} testid="storting-export" />} />
       <Panel className="md:p-6">
         <div className="grid grid-cols-2 lg:grid-cols-[180px_1fr_1fr] gap-4 items-end max-w-3xl">
           <Field label="Bulan"><Input type="month" value={month} max={todayStr().slice(0, 7)} onChange={(e) => e.target.value && setMonth(e.target.value)} data-testid="storting-month" /></Field>
@@ -153,7 +156,7 @@ export default function Storting() {
         <Panel className="md:p-6">
           <BookHead d={d} logo={settings?.logo} nama={settings?.nama_koperasi} />
           <BookTable d={d} onManual={setManual} />
-          <p className="text-xs text-slate-500 mt-2">{d.editable ? "Klik sel Tunai atau TF untuk mengisi setoran tunai dan transfer hari itu." : "Pilih satu petugas untuk mengisi kolom Tunai dan TF."}</p>
+          <p className="text-xs text-slate-500 mt-2">{d.editable ? "Klik sel Tunai atau TF untuk mengisi setoran tunai dan transfer hari itu (berlaku untuk petugas, semua wilayah)." : "Pilih satu petugas untuk mengisi kolom Tunai dan TF."}</p>
         </Panel>
       )}
       <ManualDialog row={manual} onClose={() => setManual(null)} onSave={save} />

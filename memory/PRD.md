@@ -86,6 +86,10 @@ Admin Utama (all access, all petugas), Admin / Petugas (menus assigned, see own/
 - Buku Cicilan: color dot + TOP UP / CB badge on name; Jumlah column after 30 (row setoran incl. day 31) + footer; click name → loan detail riwayat (also lunas & lunas via top up, Ket shows LUNAS (TOP UP)); flexible date range (max 123 days) → one 1–30 table per month stacked; cells outside range disabled; status Aktif keeps loans in months before their lunas month; stale-response guard
 - Tested iteration_9: backend 8/8, frontend 95% (race → fixed)
 
+## Iteration 14 (2026-11-06)
+- Storting replaced with paper-book replica (per month, per petugas/wilayah): header NAMA/BULAN/TAHUN/SALDO (month-end balance); columns Tgl | Jumlah Anggota M,K,Jumlah | Jumlah Target M,K,Jumlah | Dropan | Administrasi | Tabungan Keluar | Storting (Harian+Jumlah) | Kasbon (cashbond petugas) | Tunai | TF (manual per petugas/day, collection storting_manual); old kinerja table & /reports/storting/detail removed
+- Tested iteration_10: backend 9/9, frontend 100%; minor fixes applied after (manual keyed per petugas, saldo month-end, petugas existence check, export footer)
+
 ## Backlog
 - P1: Cashbond-funded disbursement accounting option (currently reduces kas at disbursement; setoran is info-only)
 - P1: Dashboard card dialog date filter (currently current month)
