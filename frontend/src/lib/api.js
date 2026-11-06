@@ -67,6 +67,7 @@ export const MENU_LIST = [
   { key: "nasabah", label: "Nasabah", path: "/nasabah" },
   { key: "pinjaman", label: "Pengajuan Pinjaman", path: "/pinjaman" },
   { key: "pembayaran", label: "Pembayaran", path: "/pembayaran" },
+  { key: "buku_cicilan", label: "Buku Cicilan", path: "/buku-cicilan" },
   { key: "cashbond_petugas", label: "Cashbond Petugas", path: "/cashbond-petugas" },
   { key: "cashbond_nasabah", label: "Cashbond Nasabah", path: "/cashbond-nasabah" },
   { key: "tabungan", label: "Tabungan Nasabah", path: "/tabungan" },

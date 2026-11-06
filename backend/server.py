@@ -28,7 +28,7 @@ TZ = ZoneInfo("Asia/Jakarta")
 MAIN = "main"
 MAX_USERS = 20
 MAX_RANGE_DAYS = 123
-MENUS = ["dasbor", "nasabah", "pinjaman", "pembayaran", "cashbond_petugas", "cashbond_nasabah", "tabungan", "adm",
+MENUS = ["dasbor", "nasabah", "pinjaman", "pembayaran", "buku_cicilan", "cashbond_petugas", "cashbond_nasabah", "tabungan", "adm",
          "modal_staff", "storting", "laporan_petugas", "laporan_keuangan", "user", "salinan", "owner", "pengaturan"]
 DATA_COLS = ["nasabah", "loans", "payments", "ledger", "savings_tx", "staff_modal", "cashbond_periods", "cashbond_usage", "files"]
 TYPE_LABEL = {
@@ -852,6 +852,44 @@ async def billing(start: Optional[str] = None, end: Optional[str] = None, petuga
                      "paid_amount": total.get(ln["id"], 0)})
     rows.sort(key=lambda r: (r["status"] != "aktif", r["paid_today"], -r["state"]["tunggakan"]))
     return {"rows": rows, "payments": pays}
+
+
+# ---------- buku cicilan ----------
+class KetIn(BaseModel):
+    ket: str = ""
+
+
+@api.get("/buku-cicilan")
+async def buku_cicilan(petugas_id: Optional[str] = None, wilayah: Optional[str] = None, status: Optional[str] = "aktif",
+                       u=Depends(need("buku_cicilan", "pembayaran"))):
+    q = {"ws": u["ws"], "lunas_via": {"$ne": "topup"}, **scope_q(u)}
+    if status:
+        q["status"] = status
+    if petugas_id:
+        q["petugas_id"] = petugas_id
+    if wilayah:
+        q["wilayah"] = wilayah
+    loans = await find("loans", q, [("date", 1), ("ts", 1)])
+    pays = await find("payments", {"ws": u["ws"], "loan_id": {"$in": [x["id"] for x in loans]}}, [("ts", 1)])
+    by = {}
+    for p in pays:
+        by.setdefault(p["loan_id"], []).append(p)
+    rows = []
+    for ln in loans:
+        ps = by.get(ln["id"], [])
+        rows.append({"loan_id": ln["id"], "date": ln["date"], "nasabah_id": ln["nasabah_id"], "nasabah_name": ln["nasabah_name"],
+                     "petugas_id": ln["petugas_id"], "petugas_name": ln["petugas_name"], "wilayah": ln.get("wilayah", ""),
+                     "kind": ln["kind"], "pokok": ln["pokok"], "angsuran": ln["angsuran"], "saldo": round(ln["pokok"] * 0.2),
+                     "tenor": ln["tenor"], "sisa": ln["sisa"], "status": ln["status"], "total_utang": ln["total_utang"],
+                     "ket": ln.get("buku_ket", ""), "cells": ps[:30], "extra": ps[30:]})
+    return rows
+
+
+@api.put("/buku-cicilan/{lid}/ket")
+async def buku_ket(lid: str, body: KetIn, u=Depends(need("buku_cicilan", "pembayaran"))):
+    ln = await scoped_loan(u, lid)
+    await db.loans.update_one({"id": ln["id"], "ws": u["ws"]}, {"$set": {"buku_ket": body.ket.strip()[:200]}})
+    return {"ok": True}
 
 
 # ---------- savings ----------

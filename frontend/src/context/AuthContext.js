@@ -35,7 +35,8 @@ export function AuthProvider({ children }) {
     setState(null);
   };
   const isRoot = state?.user?.role === "admin_utama";
-  const can = (k) => (k === "salinan" ? isRoot && !state?.workspace : isRoot || !!state?.user?.menus?.includes(k));
+  const has = (k) => isRoot || !!state?.user?.menus?.includes(k);
+  const can = (k) => (k === "salinan" ? isRoot && !state?.workspace : k === "buku_cicilan" ? has(k) || has("pembayaran") : has(k));
 
   return (
     <Ctx.Provider value={{ ...(state || {}), ready: state !== undefined, authed: !!state, login, logout, reload: load, can, isRoot }}>

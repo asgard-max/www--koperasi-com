@@ -9,6 +9,7 @@ import Dashboard from "./pages/Dashboard";
 import Nasabah from "./pages/Nasabah";
 import Pinjaman from "./pages/Pinjaman";
 import Pembayaran from "./pages/Pembayaran";
+import BukuCicilan from "./pages/BukuCicilan";
 import CashbondPetugas from "./pages/CashbondPetugas";
 import CashbondDetail from "./pages/CashbondDetail";
 import CashbondNasabah from "./pages/CashbondNasabah";
@@ -43,7 +44,7 @@ const Protected = () => {
 
 const PAGES = [
   ["/", "dasbor", Dashboard], ["/nasabah", "nasabah", Nasabah], ["/pinjaman", "pinjaman", Pinjaman],
-  ["/pembayaran", "pembayaran", Pembayaran], ["/cashbond-petugas", "cashbond_petugas", CashbondPetugas],
+  ["/pembayaran", "pembayaran", Pembayaran], ["/buku-cicilan", "buku_cicilan", BukuCicilan], ["/cashbond-petugas", "cashbond_petugas", CashbondPetugas],
   ["/cashbond-petugas/:id", "cashbond_petugas", CashbondDetail], ["/cashbond-nasabah", "cashbond_nasabah", CashbondNasabah],
   ["/tabungan", "tabungan", Tabungan], ["/adm", "adm", Adm], ["/modal-staff", "modal_staff", ModalStaff],
   ["/storting", "storting", Storting], ["/laporan-petugas", "laporan_petugas", LaporanPetugas],
