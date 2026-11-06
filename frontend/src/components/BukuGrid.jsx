@@ -9,7 +9,7 @@ const th = "border border-slate-400 bg-emerald-50 px-1.5 py-2 text-[11px] font-b
 const td = "border border-slate-300 px-1.5 py-1.5 text-[11px] whitespace-nowrap";
 const stick = (left, w, on = true) => ({ ...(on ? { position: "sticky", left, zIndex: 2, boxShadow: "inset -1px 0 0 #94a3b8" } : {}), ...(w ? { width: w, minWidth: w, maxWidth: w } : {}) });
 const cellSum = (c) => c.reduce((s, p) => s + p.amount, 0);
-const NW = () => (wide() ? 170 : 120);
+const NW = () => (wide() ? 170 : 140);
 
 const Cell = ({ r, i, onCell, month, from, to }) => {
   const ps = r.cells[i];

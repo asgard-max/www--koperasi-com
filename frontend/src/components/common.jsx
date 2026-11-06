@@ -97,12 +97,12 @@ export const DateRange = ({ start, end, onChange, testid = "date-range" }) => {
     onChange(s, e);
   };
   return (
-    <div className="flex items-end gap-2" data-testid={testid}>
+    <div className="grid grid-cols-2 sm:flex items-end gap-2 min-w-0" data-testid={testid}>
       <Field label="Dari">
-        <Input type="date" value={start} onChange={(e) => set(e.target.value, end)} data-testid={`${testid}-start`} className="w-40" />
+        <Input type="date" value={start} onChange={(e) => set(e.target.value, end)} data-testid={`${testid}-start`} className="w-full sm:w-40 min-w-0" />
       </Field>
       <Field label="Sampai">
-        <Input type="date" value={end} onChange={(e) => set(start, e.target.value)} data-testid={`${testid}-end`} className="w-40" />
+        <Input type="date" value={end} onChange={(e) => set(start, e.target.value)} data-testid={`${testid}-end`} className="w-full sm:w-40 min-w-0" />
       </Field>
     </div>
   );

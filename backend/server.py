@@ -874,7 +874,9 @@ async def buku_cicilan(petugas_id: Optional[str] = None, wilayah: Optional[str] 
     if (e - s).days > 123:
         raise HTTPException(400, "Rentang tanggal maksimal 4 bulan")
     q = {"ws": u["ws"], **scope_q(u)}
-    if status:
+    if status == "aktif":
+        q["status"] = {"$in": ["aktif", "lunas"]}
+    elif status:
         q["status"] = status
     if petugas_id:
         q["petugas_id"] = petugas_id
@@ -891,7 +893,7 @@ async def buku_cicilan(petugas_id: Optional[str] = None, wilayah: Optional[str] 
         nm = (m.replace(day=28) + timedelta(days=4)).replace(day=1)
         rows = []
         for ln in loans:
-            if ln["date"][:7] > key:
+            if ln["date"][:7] > key or (status == "aktif" and ln["status"] == "lunas" and (ln.get("lunas_at") or "")[:7] <= key):
                 continue
             cells = [[] for _ in range(31)]
             for p in by.get((ln["id"], key), []):

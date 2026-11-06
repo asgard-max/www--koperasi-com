@@ -82,6 +82,10 @@ Admin Utama (all access, all petugas), Admin / Petugas (menus assigned, see own/
 - Buku Cicilan: Saldo = total_utang (pokok + bunga), fixed; columns 1-30 = calendar day of payment date in selected month (month picker, validated YYYY-MM, range query); same-day payments summed; day-31 shown in Ket + export column; loans disbursed after selected month hidden; cell click presets that date; filled cell lists payments + receipts + add
 - Tested iteration_8: backend 9/10 (month validation → fixed), frontend 100%
 
+## Iteration 13 (2026-11-06)
+- Buku Cicilan: color dot + TOP UP / CB badge on name; Jumlah column after 30 (row setoran incl. day 31) + footer; click name → loan detail riwayat (also lunas & lunas via top up, Ket shows LUNAS (TOP UP)); flexible date range (max 123 days) → one 1–30 table per month stacked; cells outside range disabled; status Aktif keeps loans in months before their lunas month; stale-response guard
+- Tested iteration_9: backend 8/8, frontend 95% (race → fixed)
+
 ## Backlog
 - P1: Cashbond-funded disbursement accounting option (currently reduces kas at disbursement; setoran is info-only)
 - P1: Dashboard card dialog date filter (currently current month)

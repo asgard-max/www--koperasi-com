@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Plus, Search } from "lucide-react";
 import { Button } from "../components/ui/button";
@@ -76,7 +76,13 @@ export default function BukuCicilan() {
   const [receipt, setReceipt] = useState(null);
   const [detail, setDetail] = useState(null);
 
-  const load = useCallback(() => api.get("/buku-cicilan", { params: { petugas_id: pet || undefined, wilayah: wil || undefined, status: status || undefined, ...range } }).then((r) => setData(r.data)).catch((e) => toast.error(errMsg(e))), [pet, wil, status, range]);
+  const reqId = useRef(0);
+  const load = useCallback(() => {
+    const id = ++reqId.current;
+    return api.get("/buku-cicilan", { params: { petugas_id: pet || undefined, wilayah: wil || undefined, status: status || undefined, ...range } })
+      .then((r) => { if (id === reqId.current) setData(r.data); })
+      .catch((e) => { if (id === reqId.current) toast.error(errMsg(e)); });
+  }, [pet, wil, status, range]);
   useEffect(() => {
     load();
     const t = setInterval(load, 20000);

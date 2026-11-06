@@ -1,0 +1,38 @@
+{
+  "summary": "Iteration 9 tested the Buku Cicilan date range, color dot, TOP UP badge, Jumlah column, Lunas history and per-month tables. All tests ran in isolated TEST workspaces; real main-project loans were not touched. Backend: 8/8 pytest tests pass. GET /api/buku-cicilan?start&end returns {start,end,months:[{month,from,to,rows}]}. The default range is the 1st of the month to today. These return 400: a range over 123 days, end before start, and invalid dates ('abc', '2026-13-01). Exactly 123 days returns 200. Rows include color, kind, lunas_via and jumlah. jumlah equals the sum of cells plus the day-31 extra. Payments outside the range are excluded, and loans dated after a month are excluded from that month's section. status=lunas returns both normal lunas and lunas_via=topup loans. A top up with color 'biru' creates kind=topup, color=biru, and the old loan becomes lunas with lunas_via=topup and keeps color merah. Frontend at 1920px: all checks passed. Range inputs default to 2026-11-01 to 2026-11-06. Setting start to 2026-10-01 renders the buku-month-2026-10 and -2026-11 sections, each with its grid and total row. The red dot shows rgb(220,38,38). Each row's Jumlah equals its cell sum (Oct row 59.000 = 50.000 in cells + 9.000 on day 31, shown in Ket as 'Tgl 31: 9.000'). Each total-jumlah equals its column sum (69.000 / 35.000), and total-setoran is Rp 104.000, the sum of both months. In the range 15/10–03/11, Oct 14 and Nov 4/5 are disabled and Oct 16 and Nov 3 are enabled. Clicking Oct 16 opens the input dialog with the date 2026-10-16. Clicking a name opens loan-detail-dialog with 4 payment receipts, and a receipt opens the Kwitansi. The Excel, PDF and Word exports all download. A UI top up (Pinjaman > Daftar > topup, color biru) shows the new row with a blue dot and the TOP UP badge. With the Lunas filter, the old loan shows Ket 'LUNAS (TOP UP)', its cells are disabled, and clicking its name opens the detail with its receipts. The >4-month range shows the toast 'Rentang tanggal maksimal 4 bulan'. Mobile 390px: document scrollWidth is 390 with no overflow, the grid scrolls internally (356/2417), and both month sections render.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/buku-cicilan", "issue": "The 123-day limit can produce 5 month sections (for example 2026-07-31 to 2026-11-30 is 122 days but spans Jul–Nov). This may not match the 'max 4 months' rule."},
+      {"endpoint": "GET /api/buku-cicilan status=aktif", "issue": "A multi-month range uses each loan's current status. Past months therefore drop payments of loans that have since been paid off or topped up. In the test, October with status Aktif lost TEST_Merah's 59.000 after its top up, so historical month totals change over time. Consider a 'Semua' default when the range covers past months, or filter by status as of that month."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "BukuCicilan load()", "issue": "Out-of-order responses are not guarded. In the first mobile run, the date range was changed while the initial request was still in flight. The input showed 10/01/2026 but only the November section rendered: the slower stale default response overwrote the newer one. It did not reproduce when waiting for the first load. Fix: use an AbortController, or a request-id ref and ignore stale responses.", "selector": "buku-filter-range-start", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Buku Cicilan filters", "issues": ["DateRange uses the browser's native input type=date, not the shadcn Calendar/Popover.", "At 390px the 'Sampai' date input overflows the filter panel by about 4px (right edge 361 vs 357), because of the fixed w-40 on both inputs.", "On mobile, a name with the TOP UP badge truncates to 'TEST_...' in the 120px sticky name column."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter9_buku_range.py", "/app/test_reports/pytest/pytest_iter9.xml", "/app/tests/seed_iter9_ui.py"],
+  "action_items": [
+    "MEDIUM: Add a stale-response guard in BukuCicilan load() (AbortController or request id), so a quick range change is not overwritten by an older request.",
+    "LOW: Decide how the status filter should treat past months in multi-month ranges (lunas/topup loans disappear from historical months under Aktif).",
+    "LOW: Optionally cap the range to 4 calendar-month sections, not 123 days.",
+    "LOW: Fix the date input width on 390px mobile (use flex-1 or w-full instead of w-40)."
+  ],
+  "critical_code_review_comments": [
+    "tests/test_iter8_buku_calendar.py is now obsolete. It uses the removed ?month param and expects a list response, so it will fail. Delete it or replace it with test_iter9_buku_range.py.",
+    "The 'rows' passed to BukuInputDialog come from the unfiltered last month only. This works today, but if the range ends in a past month, aktif loans created later are not selectable.",
+    "The pelunasan-via-topup is not a payment record. The detail payments list for a 'LUNAS (TOP UP)' loan only shows regular angsuran, with no line for the amount settled by the top up. Consider showing it in the detail dialog.",
+    "The summary Total PJM/Ags/Saldo uses only the last month while Total Setoran sums all months. Fine, but it may be worth labelling."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter9_buku_range.py", "/app/tests/seed_iter9_ui.py"],
+  "success_rate": {"backend": "100% (8/8)", "frontend": "95% (all features work; one intermittent stale-response race)"},
+  "seed_data_creation": "Created the isolated workspaces TEST_BK9_* (pytest fixture, auto-deleted, 200) and TEST_UI9_7de1dc (ws_3aaf114b1c84) with loans TEST_Merah (merah, plus a top up in biru) and TEST_Kuning, plus their payments. Both were deleted via DELETE /api/workspaces/{id}, which returned 200. Main-project data was not touched.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: cd /app/backend && python -m pytest tests/test_iter9_buku_range.py -n0. It creates and tears down its own workspace. For the UI, run python /app/tests/seed_iter9_ui.py seed (Oct+Nov payments, including Oct 31), log in with the printed email and Test@1234, then run teardown <ws>. In UI scripts, wait for buku-grid-YYYY-MM before changing the range, to avoid the stale-response race."
+}
