@@ -1507,7 +1507,9 @@ async def report_storting(month: Optional[str] = None, petugas_id: Optional[str]
         done = [ln for ln in loans if lun(ln) == k]
         act = [ln for ln in loans if ln["date"][:10] <= k and not (lun(ln) and lun(ln) <= k)]
         mrow = [m for m in man if m["date"] == k]
-        h = {"drop": sum(ln["pokok"] for ln in new), "adm": sum(ln.get("adm", 0) for ln in new), "tab": by(tarik, k), "st": by(pays, k)}
+        h = {"drop": sum(ln["pokok"] for ln in new), "adm": sum(ln.get("adm", 0) for ln in new), "tab": by(tarik, k),
+             "st": by(pays, k) + sum(ln.get("sisa_lama", 0) for ln in new if ln["kind"] == "topup")}
+        kb = by(kas, k)
         for x in acc:
             acc[x] += h[x]
         rows.append({"date": k, "day": d.day, "future": d > today,
@@ -1515,7 +1517,7 @@ async def report_storting(month: Optional[str] = None, petugas_id: Optional[str]
                      "ang_j": len(act), "tg_m": sum(ln["angsuran"] for ln in new), "tg_k": sum(ln["angsuran"] for ln in done),
                      "tg_j": sum(ln["angsuran"] for ln in act), "drop_h": h["drop"], "drop_j": acc["drop"], "adm_h": h["adm"],
                      "adm_j": acc["adm"], "tab_k": h["tab"], "tab_j": acc["tab"], "st_h": h["st"], "st_j": acc["st"],
-                     "kasbon": by(kas, k), "tunai": sum(m["tunai"] for m in mrow), "tf": sum(m["tf"] for m in mrow)})
+                     "kasbon": kb, "tunai": kb + h["st"] + h["adm"] - h["drop"] - h["tab"], "tf": sum(m["tf"] for m in mrow)})
         d += timedelta(days=1)
     return {"month": month, "nama": nama, "wilayah": wilayah or "", "saldo": round(saldo), "editable": bool(petugas_id), "rows": rows}
 

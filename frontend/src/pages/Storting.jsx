@@ -27,13 +27,12 @@ const exportCols = [{ key: "day", label: "Tgl" }, ...GROUPS.flatMap(([g, cs]) =>
 
 const ManualDialog = ({ row, onClose, onSave }) => {
   const [v, setV] = useState({ tunai: 0, tf: 0 });
-  useEffect(() => { if (row) setV({ tunai: row.tunai, tf: row.tf }); }, [row]);
+  useEffect(() => { if (row) setV({ tf: row.tf }); }, [row]);
   return (
     <Dialog open={!!row} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="bg-white max-w-sm" data-testid="storting-manual-dialog">
-        <DialogHeader><DialogTitle className="font-heading">Tunai & TF — {row && fmtDate(row.date)}</DialogTitle></DialogHeader>
+        <DialogHeader><DialogTitle className="font-heading">TF — {row && fmtDate(row.date)}</DialogTitle></DialogHeader>
         <div className="space-y-4">
-          <Field label="Tunai"><MoneyInput value={v.tunai} onChange={(x) => setV({ ...v, tunai: x })} testid="storting-manual-tunai" /></Field>
           <Field label="TF (Transfer)"><MoneyInput value={v.tf} onChange={(x) => setV({ ...v, tf: x })} testid="storting-manual-tf" /></Field>
         </div>
         <DialogFooter><Button className="bg-emerald-700 hover:bg-emerald-800" onClick={() => onSave(v)} data-testid="storting-manual-save">Simpan</Button></DialogFooter>
@@ -84,7 +83,8 @@ const BookTable = ({ d, onManual }) => {
               <td className={`${td} text-center font-bold sticky left-0 bg-inherit`} style={{ boxShadow: "inset -1px 0 0 #94a3b8" }}>{r.day}</td>
               {GROUPS.flatMap(([, cs]) => cs.map(([k]) => <td key={k} className={`${td} ${k.endsWith("_j") ? "bg-emerald-50/40 font-semibold" : ""}`}>{r.future ? "" : cell(r, k)}</td>))}
               <td className={td}>{num(r.kasbon)}</td>
-              {["tunai", "tf"].map((k) => (
+              <td className={`${td} font-semibold ${r.tunai < 0 ? "text-red-600" : ""}`} data-testid={`storting-tunai-${r.day}`}>{r.future ? "" : num(r.tunai)}</td>
+              {["tf"].map((k) => (
                 <td key={k} className={`${td} p-0`}>
                   <button type="button" disabled={!d.editable || r.future} onClick={() => onManual(r)} data-testid={`storting-${k}-${r.day}`}
                     className={`w-full min-h-[28px] px-1.5 text-right ${d.editable && !r.future ? "hover:bg-amber-100 cursor-pointer" : "cursor-default"}`}>{num(r[k])}</button>
@@ -129,7 +129,7 @@ export default function Storting() {
   const save = async (v) => {
     try {
       await api.put("/reports/storting/manual", { petugas_id: pid || user.id, wilayah: wil, date: manual.date, ...v });
-      toast.success("Tunai & TF disimpan");
+      toast.success("TF disimpan");
       setManual(null);
       load();
     } catch (e) {
@@ -156,7 +156,7 @@ export default function Storting() {
         <Panel className="md:p-6">
           <BookHead d={d} logo={settings?.logo} nama={settings?.nama_koperasi} />
           <BookTable d={d} onManual={setManual} />
-          <p className="text-xs text-slate-500 mt-2">{d.editable ? "Klik sel Tunai atau TF untuk mengisi setoran tunai dan transfer hari itu (berlaku untuk petugas, semua wilayah)." : "Pilih satu petugas untuk mengisi kolom Tunai dan TF."}</p>
+          <p className="text-xs text-slate-500 mt-2">{d.editable ? "Storting = angsuran + pelunasan + pelunasan via top up. Tunai = Kasbon + Storting + Administrasi − Dropan − Tabungan Keluar. Klik sel TF untuk mengisi transfer." : "Storting = angsuran + pelunasan + pelunasan via top up. Tunai = Kasbon + Storting + Administrasi − Dropan − Tabungan Keluar. Pilih satu petugas untuk mengisi TF."}</p>
         </Panel>
       )}
       <ManualDialog row={manual} onClose={() => setManual(null)} onSave={save} />

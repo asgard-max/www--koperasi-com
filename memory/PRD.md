@@ -90,6 +90,11 @@ Admin Utama (all access, all petugas), Admin / Petugas (menus assigned, see own/
 - Storting replaced with paper-book replica (per month, per petugas/wilayah): header NAMA/BULAN/TAHUN/SALDO (month-end balance); columns Tgl | Jumlah Anggota M,K,Jumlah | Jumlah Target M,K,Jumlah | Dropan | Administrasi | Tabungan Keluar | Storting (Harian+Jumlah) | Kasbon (cashbond petugas) | Tunai | TF (manual per petugas/day, collection storting_manual); old kinerja table & /reports/storting/detail removed
 - Tested iteration_10: backend 9/9, frontend 100%; minor fixes applied after (manual keyed per petugas, saldo month-end, petugas existence check, export footer)
 
+## Iteration 15 (2026-11-06)
+- Storting Harian = all payments (angsuran + pelunasan cepat) + sisa lama paid via top up disbursed that day
+- Tunai auto = Kasbon + Storting + Administrasi − Dropan − Tabungan Keluar (daily, red if negative); TF stays manual
+- Self-tested (curl formula check + screenshot)
+
 ## Backlog
 - P1: Cashbond-funded disbursement accounting option (currently reduces kas at disbursement; setoran is info-only)
 - P1: Dashboard card dialog date filter (currently current month)
