@@ -16,10 +16,10 @@ const Cell = ({ r, i, onCell, month }) => {
   const open = r.status === "aktif" && d >= r.date.slice(0, 10) && d <= todayStr() && new Date(`${d}T00:00:00`).getDate() === i + 1;
   const today = d === todayStr();
   return (
-    <td className={`${td} p-0 text-right font-mono ${today ? "bg-amber-50" : ""}`} data-testid={`buku-cell-${r.loan_id}-${i + 1}`}>
+    <td className={`${td} p-0 text-right font-mono ${today ? "bg-amber-50" : !ps.length && !open ? "bg-slate-50" : ""}`} data-testid={`buku-cell-${r.loan_id}-${i + 1}`}>
       <button type="button" onClick={() => onCell(r, i, d)} disabled={!ps.length && !open}
         title={ps.length ? ps.map((p) => p.receipt_no).join(", ") : open ? `Input cicilan tgl ${fmtDate(d)}` : ""}
-        className={`w-full h-full min-h-[30px] px-1 transition-colors ${ps.length ? "text-emerald-800 font-semibold hover:bg-emerald-100" : open ? "hover:bg-amber-100 cursor-pointer" : "bg-slate-50 cursor-default"}`}>
+        className={`w-full h-full min-h-[30px] px-1 transition-colors ${ps.length ? "text-emerald-800 font-semibold hover:bg-emerald-100" : open ? "hover:bg-amber-100 cursor-pointer" : "cursor-default"}`}>
         {amt ? num(amt) : ""}{ps.length > 1 && <sup className="text-[8px] text-slate-400 ml-0.5">{ps.length}</sup>}
       </button>
     </td>
@@ -37,7 +37,7 @@ const Row = ({ r, idx, onCell, onKet, month }) => (
     {DAYS.map((d, i) => <Cell key={d} r={r} i={i} onCell={onCell} month={month} />)}
     <td className={`${td} min-w-[140px] p-0`}>
       <button type="button" onClick={() => onKet(r)} className="w-full text-left px-1.5 py-1.5 hover:bg-slate-100" data-testid={`buku-ket-${idx}`}>
-        {r.status === "lunas" && <b className="text-emerald-700 mr-1">LUNAS</b>}{r.ket || (r.extra.length ? `Tgl 31: ${num(r.extra.reduce((s, p) => s + p.amount, 0))}` : <span className="text-slate-300">tambah ket</span>)}
+        {r.status === "lunas" && <b className="text-emerald-700 mr-1">LUNAS</b>}{r.extra.length > 0 && <b className="text-amber-700 mr-1" data-testid={`buku-day31-${idx}`}>Tgl 31: {num(r.extra.reduce((s, p) => s + p.amount, 0))}</b>}{r.ket || (!r.extra.length && r.status !== "lunas" && <span className="text-slate-300">tambah ket</span>)}
       </button>
     </td>
   </tr>

@@ -1,0 +1,34 @@
+{
+  "summary": "Iteration 8 tested Buku Cicilan with calendar-date columns. Everything ran in isolated TEST workspaces; real main-project loans were not touched. Today is 2026-11-06 WIB. Backend: 9 of 10 tests passed. Passing: saldo equals total_utang (pokok 500.000 at 20% gives saldo 600.000 and ags 20.000); cells is 30 arrays indexed by day-1 and extra holds day-31 payments; the default month is the current month; two payments on the same day are grouped in one cell; a payment backdated and entered out of order lands in its own date column; month isolation works (October payments appear only with month=2026-10); a date before the loan date returns 400; a future date returns 400; a future month returns empty cells. The one failure is minor: the month param is not validated. Frontend at 1920px: all checks passed. The month picker defaults to 2026-11. Saldo shows 600.000 and the footer shows PJM 1.500.000, Ags 60.000, Saldo 1.800.000. For a loan dated 02/11, cell day 1 is disabled (before the loan date), days 2-6 are enabled, and days 7 and 30 are disabled (future). Clicking day 3 opens the dialog with the date preset to 2026-11-03, the nasabah locked and amount 20.000. After submit, 20.000 appears in column 3 and columns 2 and 4 stay empty; the receipt dated 03/11 opens and the column-3 footer sum updates. Input Cicilan keeps the date and amount hidden and submit disabled until a nasabah is chosen. Two entries dated 04/11 (15.000 and 7.000) show in cell 4 as 22.000 with superscript 2, and the info box read '4 · 04/11/2026'. The filled-cell info dialog lists both payments with 2 receipt buttons; receipt-0 opens the kwitansi, and buku-cell-add opens the input with the same date and loan. Switching the month to 2026-10 shows only October payments (15/10: 40.000). In October all cells of the November loan are disabled; for the loan dated 10/10, day 9 is disabled and days 10 and 30 are enabled. A payment on Oct 31 shows in Ket as 'Tgl 31: 9.000'. Mobile 390px: document scrollWidth is 390 (no page overflow), the grid scrolls internally, and clicking an October day-20 cell presets 2026-10-20.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/buku-cicilan?month=", "issue": "The month param goes into a Mongo $regex without validation. month='.*' returns payments from every month, and inputs like '2026-1' also match unintentionally. Validate it with re.fullmatch(r'\\d{4}-\\d{2}', month) and return 400 otherwise, or use a date range query ($gte YYYY-MM-01, $lt next month)."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "BukuGrid Ket / day 31", "issue": "Day-31 payments only appear when Ket is empty. Once a Ket note exists, day-31 payments are invisible in the grid. They are also excluded from the footer per-day sums and from the Excel/PDF/Word export (exportCols has no 31/extra).", "selector": "buku-ket-{idx}", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Buku Cicilan", "issues": ["The month picker is the browser's native input type=month, not a styled/shadcn component.", "Loans whose disbursement date is after the selected month (for example a November loan when viewing October) still appear as all-disabled rows. Consider hiding them or dimming the row.", "Disabled cells render as small inset grey boxes, not the full cell (same as iteration 7).", "On mobile, the footer label 'JUMLAH' is not sticky, so the footer row scrolls away from the labels."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter8_buku_calendar.py", "/app/test_reports/pytest/pytest_iter8.xml", "/app/tests/seed_iter8_ui.py"],
+  "action_items": [
+    "LOW: Validate the month query param format in GET /api/buku-cicilan (YYYY-MM) and return 400 when it is invalid.",
+    "LOW: Show day-31 payments even when Ket has text (for example append them), and include them in the export."
+  ],
+  "critical_code_review_comments": [
+    "The month regex query cannot use an index efficiently. Prefer date: {$gte: f'{month}-01', $lt: next_month}.",
+    "The frontend 'open' check uses todayStr() from the client clock while the backend uses WIB. A client in a different timezone might see slightly different enabled cells, but the backend still enforces the rule.",
+    "The superscript count is rendered inside the cell text, so innerText reads '22.0002'. This is fine visually, but it gets concatenated if text is copied."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter8_buku_calendar.py", "/app/tests/seed_iter8_ui.py"],
+  "success_rate": {"backend": "90% (9/10; the only failure is minor input validation)", "frontend": "100%"},
+  "seed_data_creation": "Created the isolated TEST workspaces TEST_BK8_* (pytest fixture) and TEST_UI8_9dae46 (ws_68bd38891860) with loans TEST_OldOct, TEST_Kal500 and TEST_Kal* plus their payments. Both workspaces were deleted with DELETE /api/workspaces/{id}, which returned 200. Main-project data was not touched.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: cd /app/backend && python -m pytest tests/test_iter8_buku_calendar.py -n0. It creates and tears down its own workspace. For the UI, run python /app/tests/seed_iter8_ui.py seed (this creates an October loan with a payment on day 15), log in with the printed email and Test@1234, then run teardown <ws>. A loan of 500k at 20% for 30x gives Saldo 600.000 and Ags 20.000."
+}

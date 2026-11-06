@@ -16,7 +16,7 @@ import useWilayah from "../lib/useWilayah";
 const exportCols = [
   { key: "_no", label: "No" }, { key: "date", label: "Tgl", text: (r) => fmtDate(r.date) }, { key: "nasabah_name", label: "Nama Nasabah" },
   { key: "pokok", label: "PJM", money: true }, { key: "angsuran", label: "Ags", money: true }, { key: "saldo", label: "Saldo", money: true },
-  ...DAYS.map((d) => ({ key: `c${d}`, label: String(d), money: true })), { key: "ket", label: "Ket" },
+  ...DAYS.map((d) => ({ key: `c${d}`, label: String(d), money: true })), { key: "c31", label: "Tgl 31", money: true }, { key: "ket", label: "Ket" },
 ];
 
 const CellInfo = ({ info, onClose, onReceipt, onAdd }) => (
@@ -85,7 +85,7 @@ export default function BukuCicilan() {
   }, [isRoot]);
 
   const shown = useMemo(() => rows.filter((r) => !q || r.nasabah_name.toLowerCase().includes(q.trim().toLowerCase())), [rows, q]);
-  const flat = useMemo(() => shown.map((r) => ({ ...r, ...Object.fromEntries(DAYS.map((d, i) => [`c${d}`, r.cells[i].reduce((s, p) => s + p.amount, 0)])) })), [shown]);
+  const flat = useMemo(() => shown.map((r) => ({ ...r, ...Object.fromEntries(DAYS.map((d, i) => [`c${d}`, r.cells[i].reduce((s, p) => s + p.amount, 0)])), c31: r.extra.reduce((s, p) => s + p.amount, 0) })), [shown]);
   const totals = useMemo(() => ({ pokok: shown.reduce((s, r) => s + r.pokok, 0), angsuran: shown.reduce((s, r) => s + r.angsuran, 0), saldo: shown.reduce((s, r) => s + r.saldo, 0) }), [shown]);
   const onCell = (r, i, d) => (r.cells[i].length ? setInfo({ r, d, ps: r.cells[i] }) : setInput({ preset: { loan_id: r.loan_id, date: d } }));
   const done = (p) => { setInput(null); setReceipt(paymentReceipt(p)); load(); };

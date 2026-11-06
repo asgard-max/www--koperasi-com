@@ -78,6 +78,10 @@ Admin Utama (all access, all petugas), Admin / Petugas (menus assigned, see own/
 - Ket editable (PUT /api/buku-cicilan/{lid}/ket); filters petugas (root), wilayah, status, name; export Excel/PDF/Word
 - Tested iteration_7: backend 10/11 (payments 403 for buku-only user → fixed), frontend 100%; UI polish fixed (next-cell only clickable, sticky borders, mobile sticky, zero totals)
 
+## Iteration 12 (2026-11-06)
+- Buku Cicilan: Saldo = total_utang (pokok + bunga), fixed; columns 1-30 = calendar day of payment date in selected month (month picker, validated YYYY-MM, range query); same-day payments summed; day-31 shown in Ket + export column; loans disbursed after selected month hidden; cell click presets that date; filled cell lists payments + receipts + add
+- Tested iteration_8: backend 9/10 (month validation → fixed), frontend 100%
+
 ## Backlog
 - P1: Cashbond-funded disbursement accounting option (currently reduces kas at disbursement; setoran is info-only)
 - P1: Dashboard card dialog date filter (currently current month)

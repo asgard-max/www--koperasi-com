@@ -16,6 +16,7 @@ from typing import Optional, List
 from fastapi import FastAPI, APIRouter, HTTPException, Request, Depends, UploadFile, File, Form
 from fastapi.responses import Response
 import asyncio
+import re
 import requests
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -863,6 +864,8 @@ class KetIn(BaseModel):
 async def buku_cicilan(petugas_id: Optional[str] = None, wilayah: Optional[str] = None, status: Optional[str] = "aktif",
                        month: Optional[str] = None, u=Depends(need("buku_cicilan", "pembayaran"))):
     month = month or datetime.now(TZ).strftime("%Y-%m")
+    if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", month):
+        raise HTTPException(400, "Format bulan tidak valid")
     q = {"ws": u["ws"], "lunas_via": {"$ne": "topup"}, **scope_q(u)}
     if status:
         q["status"] = status
@@ -870,8 +873,9 @@ async def buku_cicilan(petugas_id: Optional[str] = None, wilayah: Optional[str] 
         q["petugas_id"] = petugas_id
     if wilayah:
         q["wilayah"] = wilayah
-    loans = await find("loans", q, [("date", 1), ("ts", 1)])
-    pays = await find("payments", {"ws": u["ws"], "loan_id": {"$in": [x["id"] for x in loans]}, "date": {"$regex": f"^{month}"}}, [("ts", 1)])
+    loans = [x for x in await find("loans", q, [("date", 1), ("ts", 1)]) if x["date"][:7] <= month]
+    nxt = f"{int(month[:4]) + 1}-01" if month[5:] == "12" else f"{month[:4]}-{int(month[5:]) + 1:02d}"
+    pays = await find("payments", {"ws": u["ws"], "loan_id": {"$in": [x["id"] for x in loans]}, "date": {"$gte": f"{month}-01", "$lt": f"{nxt}-01"}}, [("ts", 1)])
     by = {}
     for p in pays:
         by.setdefault(p["loan_id"], []).append(p)
