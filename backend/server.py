@@ -31,7 +31,7 @@ MAX_USERS = 20
 MAX_RANGE_DAYS = 123
 MENUS = ["dasbor", "nasabah", "pinjaman", "pembayaran", "buku_cicilan", "cashbond_petugas", "cashbond_nasabah", "tabungan", "adm",
          "modal_staff", "storting", "laporan_petugas", "laporan_keuangan", "user", "salinan", "owner", "pengaturan"]
-DATA_COLS = ["nasabah", "loans", "payments", "ledger", "savings_tx", "staff_modal", "cashbond_periods", "cashbond_usage", "files"]
+DATA_COLS = ["nasabah", "loans", "payments", "ledger", "savings_tx", "staff_modal", "cashbond_periods", "cashbond_usage", "files", "storting_manual"]
 TYPE_LABEL = {
     "modal": "Modal Staff", "pencairan": "Pencairan Pinjaman", "pencairan_topup": "Pencairan Top Up",
     "pencairan_cashbond": "Pencairan Cashbond Nasabah", "adm": "Biaya Administrasi", "tabungan_setor": "Setoran / Potongan Tabungan",
@@ -1090,28 +1090,6 @@ async def bulk_pay(body: BulkIn, u=Depends(need("pembayaran"))):
     return {"payments": out, "errors": errors}
 
 
-@api.get("/reports/storting/detail")
-async def storting_detail(start: str, end: str, petugas_id: str, wilayah: Optional[str] = None, u=Depends(need("storting"))):
-    check_range(start, end)
-    if not is_root(u):
-        petugas_id = u["id"]
-    d1, d2 = date.fromisoformat(start), date.fromisoformat(end)
-    q = {"ws": u["ws"], "petugas_id": petugas_id, "lunas_via": {"$ne": "topup"}, **({"wilayah": wilayah} if wilayah else {})}
-    loans = await find("loans", q, [("ts", 1)])
-    pays = await find("payments", {"ws": u["ws"], "kind": "angsuran", "date": {"$gte": start, "$lte": end},
-                                   "loan_id": {"$in": [x["id"] for x in loans]}}, [("ts", 1)])
-    rows = []
-    for ln in loans:
-        target = sum(ln["angsuran"] for x in schedule_dates(ln) if d1 <= x <= d2)
-        paid = sum(p["amount"] for p in pays if p["loan_id"] == ln["id"])
-        if not target and not paid and ln["status"] != "aktif":
-            continue
-        rows.append({"id": ln["id"], "nasabah_name": ln["nasabah_name"], "wilayah": ln.get("wilayah", ""), "kind": ln["kind"],
-                     "pokok": ln["pokok"], "sisa": ln["sisa"], "status": ln["status"], "target": target, "storting": paid,
-                     "kurang": max(0, target - paid)})
-    return {"loans": rows, "payments": pays}
-
-
 # ---------- file storage (nasabah documents) ----------
 STORAGE_BASE = (os.environ.get("INTEGRATION_PROXY_URL") or "").strip() or "https://integrations.emergentagent.com"
 STORAGE_URL = STORAGE_BASE.rstrip("/") + "/objstore/api/v1/storage"
@@ -1478,45 +1456,84 @@ async def report_petugas(start: str, end: str, petugas_id: Optional[str] = None,
     return {"summary": users, "detail": detail}
 
 
+class StortingManualIn(BaseModel):
+    petugas_id: str
+    wilayah: str = ""
+    date: str
+    tunai: float = 0
+    tf: float = 0
+
+
 @api.get("/reports/storting")
-async def report_storting(start: str, end: str, petugas_id: Optional[str] = None, wilayah: Optional[str] = None,
+async def report_storting(month: Optional[str] = None, petugas_id: Optional[str] = None, wilayah: Optional[str] = None,
                           u=Depends(need("storting"))):
-    check_range(start, end)
-    d1, d2 = date.fromisoformat(start), date.fromisoformat(end)
+    ws = u["ws"]
+    month = month or datetime.now(TZ).strftime("%Y-%m")
+    if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", month):
+        raise HTTPException(400, "Format bulan tidak valid")
     if not is_root(u):
         petugas_id = u["id"]
-    users = await find("users", {"ws": u["ws"]}, [("created_at", 1)], {"password_hash": 0, "menus": 0})
-    modal = await find("staff_modal", {"ws": u["ws"]}, proj={"petugas_id": 1, "wilayah": 1})
-    for us in users:
-        us["wilayahs"] = sorted({m["wilayah"] for m in modal if m["petugas_id"] == us["id"] and m.get("wilayah")} |
-                                ({us["wilayah"]} if us.get("wilayah") else set()))
+    first = date.fromisoformat(f"{month}-01")
+    last = (first.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
+    s, e = first.isoformat(), last.isoformat()
+    pq = {"petugas_id": petugas_id} if petugas_id else {}
     wq = {"wilayah": wilayah} if wilayah else {}
-    loans = await find("loans", {"ws": u["ws"], **wq})
-    nas = await find("nasabah", {"ws": u["ws"], **wq}, proj={"petugas_id": 1, "wilayah": 1})
-    pays = await find("payments", {"ws": u["ws"], "kind": "angsuran", "date": {"$gte": start, "$lte": end}},
-                      proj={"loan_id": 1, "amount": 1})
-    loan_pet = {ln["id"]: ln["petugas_id"] for ln in loans}
-    rows = []
-    for us in users:
-        if petugas_id and us["id"] != petugas_id:
-            continue
-        if wilayah and wilayah not in us["wilayahs"] and not any(ln["petugas_id"] == us["id"] for ln in loans):
-            continue
-        mine = [ln for ln in loans if ln["petugas_id"] == us["id"]]
-        act = [ln for ln in mine if ln["status"] == "aktif"]
-        target = 0
-        for ln in mine:
-            if ln.get("lunas_via") == "topup":
-                continue
-            target += sum(ln["angsuran"] for x in schedule_dates(ln) if d1 <= x <= d2)
-        storting = sum(p["amount"] for p in pays if loan_pet.get(p["loan_id"]) == us["id"])
-        rows.append({"tanggal": f"{start} s/d {end}", "petugas_id": us["id"], "petugas_name": us["name"],
-                     "wilayah": wilayah or ", ".join(us["wilayahs"]), "role": us["role"],
-                     "total_nasabah": sum(1 for n in nas if n["petugas_id"] == us["id"]),
-                     "total_pinjaman": sum(ln["pokok"] for ln in act), "total_sisa": sum(ln["sisa"] for ln in act),
-                     "target": target, "storting": storting,
-                     "kinerja": min(100.0, round(storting / target * 100, 1)) if target else (100.0 if storting else 0.0)})
-    return {"rows": rows}
+    rng = {"$gte": s, "$lte": e}
+    loans = await find("loans", {"ws": ws, **pq, **wq})
+    pays = await find("payments", {"ws": ws, "loan_id": {"$in": [x["id"] for x in loans]}, "date": rng}, proj={"amount": 1, "date": 1})
+    tarik = await find("ledger", {"ws": ws, **pq, **wq, "type": "penarikan_tabungan", "date": rng}, proj={"amount": 1, "date": 1})
+    kas = await find("ledger", {"ws": ws, **pq, "type": "cashbond_petugas", "date": rng}, proj={"amount": 1, "date": 1})
+    man = await find("storting_manual", {"ws": ws, **pq, **wq, "date": rng})
+    modal = await find("staff_modal", {"ws": ws, **pq, **wq}, proj={"amount": 1})
+    led = await find("ledger", {"ws": ws, **pq, **wq, "direction": {"$in": ["in", "out"]}}, proj={"direction": 1, "amount": 1, "type": 1})
+    saldo = sum(m["amount"] for m in modal) + sum(x["amount"] if x["direction"] == "in" else -x["amount"] for x in led if x["type"] != "modal")
+    nama = "Semua Petugas"
+    if petugas_id:
+        pu = await one("users", {"id": petugas_id, "ws": ws})
+        nama = pu["name"] if pu else "-"
+    today = datetime.now(TZ).date()
+
+    def lun(ln):
+        return (ln.get("lunas_at") or "")[:10] if ln["status"] == "lunas" else ""
+
+    def by(arr, k):
+        return sum(x["amount"] for x in arr if x["date"] == k)
+
+    rows, acc = [], {"drop": 0, "adm": 0, "tab": 0, "st": 0}
+    d = first
+    while d <= last:
+        k = d.isoformat()
+        new = [ln for ln in loans if ln["date"][:10] == k]
+        done = [ln for ln in loans if lun(ln) == k]
+        act = [ln for ln in loans if ln["date"][:10] <= k and not (lun(ln) and lun(ln) <= k)]
+        mrow = [m for m in man if m["date"] == k]
+        h = {"drop": sum(ln["pokok"] for ln in new), "adm": sum(ln.get("adm", 0) for ln in new), "tab": by(tarik, k), "st": by(pays, k)}
+        for x in acc:
+            acc[x] += h[x]
+        rows.append({"date": k, "day": d.day, "future": d > today,
+                     "ang_m": sum(1 for ln in new if ln["kind"] != "topup"), "ang_k": sum(1 for ln in done if ln.get("lunas_via") != "topup"),
+                     "ang_j": len(act), "tg_m": sum(ln["angsuran"] for ln in new), "tg_k": sum(ln["angsuran"] for ln in done),
+                     "tg_j": sum(ln["angsuran"] for ln in act), "drop_h": h["drop"], "drop_j": acc["drop"], "adm_h": h["adm"],
+                     "adm_j": acc["adm"], "tab_k": h["tab"], "tab_j": acc["tab"], "st_h": h["st"], "st_j": acc["st"],
+                     "kasbon": by(kas, k), "tunai": sum(m["tunai"] for m in mrow), "tf": sum(m["tf"] for m in mrow)})
+        d += timedelta(days=1)
+    return {"month": month, "nama": nama, "wilayah": wilayah or "", "saldo": round(saldo), "editable": bool(petugas_id), "rows": rows}
+
+
+@api.put("/reports/storting/manual")
+async def storting_manual(body: StortingManualIn, u=Depends(need("storting"))):
+    if not is_root(u) and body.petugas_id != u["id"]:
+        raise HTTPException(403, "Hanya untuk data Anda sendiri")
+    try:
+        date.fromisoformat(body.date)
+    except ValueError:
+        raise HTTPException(400, "Format tanggal tidak valid")
+    if body.tunai < 0 or body.tf < 0:
+        raise HTTPException(400, "Nominal tidak boleh negatif")
+    key = {"ws": u["ws"], "petugas_id": body.petugas_id, "wilayah": body.wilayah, "date": body.date}
+    await db.storting_manual.update_one(key, {"$set": {**key, "tunai": round(body.tunai), "tf": round(body.tf),
+                                                       "input_by": u["name"], "ts": now().isoformat()}}, upsert=True)
+    return {"ok": True}
 
 
 @api.get("/dashboard")
