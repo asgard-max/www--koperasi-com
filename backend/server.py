@@ -862,34 +862,50 @@ class KetIn(BaseModel):
 
 @api.get("/buku-cicilan")
 async def buku_cicilan(petugas_id: Optional[str] = None, wilayah: Optional[str] = None, status: Optional[str] = "aktif",
-                       month: Optional[str] = None, u=Depends(need("buku_cicilan", "pembayaran"))):
-    month = month or datetime.now(TZ).strftime("%Y-%m")
-    if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", month):
-        raise HTTPException(400, "Format bulan tidak valid")
-    q = {"ws": u["ws"], "lunas_via": {"$ne": "topup"}, **scope_q(u)}
+                       start: Optional[str] = None, end: Optional[str] = None, u=Depends(need("buku_cicilan", "pembayaran"))):
+    today = datetime.now(TZ).date()
+    try:
+        s = date.fromisoformat(start) if start else today.replace(day=1)
+        e = date.fromisoformat(end) if end else today
+    except ValueError:
+        raise HTTPException(400, "Format tanggal tidak valid")
+    if e < s:
+        raise HTTPException(400, "Tanggal akhir harus setelah tanggal awal")
+    if (e - s).days > 123:
+        raise HTTPException(400, "Rentang tanggal maksimal 4 bulan")
+    q = {"ws": u["ws"], **scope_q(u)}
     if status:
         q["status"] = status
     if petugas_id:
         q["petugas_id"] = petugas_id
     if wilayah:
         q["wilayah"] = wilayah
-    loans = [x for x in await find("loans", q, [("date", 1), ("ts", 1)]) if x["date"][:7] <= month]
-    nxt = f"{int(month[:4]) + 1}-01" if month[5:] == "12" else f"{month[:4]}-{int(month[5:]) + 1:02d}"
-    pays = await find("payments", {"ws": u["ws"], "loan_id": {"$in": [x["id"] for x in loans]}, "date": {"$gte": f"{month}-01", "$lt": f"{nxt}-01"}}, [("ts", 1)])
+    loans = await find("loans", q, [("date", 1), ("ts", 1)])
+    pays = await find("payments", {"ws": u["ws"], "loan_id": {"$in": [x["id"] for x in loans]}, "date": {"$gte": s.isoformat(), "$lte": e.isoformat()}}, [("ts", 1)])
     by = {}
     for p in pays:
-        by.setdefault(p["loan_id"], []).append(p)
-    rows = []
-    for ln in loans:
-        cells = [[] for _ in range(31)]
-        for p in by.get(ln["id"], []):
-            cells[int(p["date"][8:10]) - 1].append(p)
-        rows.append({"loan_id": ln["id"], "date": ln["date"], "nasabah_id": ln["nasabah_id"], "nasabah_name": ln["nasabah_name"],
-                     "petugas_id": ln["petugas_id"], "petugas_name": ln["petugas_name"], "wilayah": ln.get("wilayah", ""),
-                     "kind": ln["kind"], "pokok": ln["pokok"], "angsuran": ln["angsuran"], "saldo": ln["total_utang"],
-                     "tenor": ln["tenor"], "sisa": ln["sisa"], "status": ln["status"], "total_utang": ln["total_utang"],
-                     "ket": ln.get("buku_ket", ""), "cells": cells[:30], "extra": cells[30]})
-    return rows
+        by.setdefault((p["loan_id"], p["date"][:7]), []).append(p)
+    months, m = [], s.replace(day=1)
+    while m <= e:
+        key = m.strftime("%Y-%m")
+        nm = (m.replace(day=28) + timedelta(days=4)).replace(day=1)
+        rows = []
+        for ln in loans:
+            if ln["date"][:7] > key:
+                continue
+            cells = [[] for _ in range(31)]
+            for p in by.get((ln["id"], key), []):
+                cells[int(p["date"][8:10]) - 1].append(p)
+            rows.append({"loan_id": ln["id"], "date": ln["date"], "nasabah_id": ln["nasabah_id"], "nasabah_name": ln["nasabah_name"],
+                         "petugas_id": ln["petugas_id"], "petugas_name": ln["petugas_name"], "wilayah": ln.get("wilayah", ""),
+                         "kind": ln["kind"], "color": ln.get("color", ""), "lunas_via": ln.get("lunas_via", ""),
+                         "pokok": ln["pokok"], "angsuran": ln["angsuran"], "saldo": ln["total_utang"],
+                         "tenor": ln["tenor"], "sisa": ln["sisa"], "status": ln["status"], "total_utang": ln["total_utang"],
+                         "ket": ln.get("buku_ket", ""), "cells": cells[:30], "extra": cells[30],
+                         "jumlah": sum(p["amount"] for c in cells for p in c)})
+        months.append({"month": key, "from": max(s, m).isoformat(), "to": min(e, nm - timedelta(days=1)).isoformat(), "rows": rows})
+        m = nm
+    return {"start": s.isoformat(), "end": e.isoformat(), "months": months}
 
 
 @api.put("/buku-cicilan/{lid}/ket")
