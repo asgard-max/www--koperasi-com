@@ -137,6 +137,8 @@ async def get_settings(ws):
 
 
 async def check_op(u):
+    if is_root(u):
+        return
     s = await get_settings(u["ws"])
     if s.get("op_enabled") and s.get("op_start") and s.get("op_end"):
         t = today()
@@ -1604,6 +1606,8 @@ async def write_settings(body: SettingsIn, u=Depends(need("pengaturan"))):
     for v in ("def_adm_value", "def_tab_value"):
         if v in upd and upd[v] < 0:
             raise HTTPException(400, "Nilai default tidak boleh negatif")
+    if "kode_pos" in upd and not re.fullmatch(r"\d{0,10}", upd["kode_pos"]):
+        raise HTTPException(400, "Kode pos hanya boleh berisi angka")
     if "holidays" in upd:
         try:
             upd["holidays"] = sorted({date.fromisoformat(x).isoformat() for x in upd["holidays"]})

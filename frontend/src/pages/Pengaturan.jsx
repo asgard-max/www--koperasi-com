@@ -123,7 +123,7 @@ export default function Pengaturan() {
         {settings.op_enabled && <p className="text-xs text-emerald-700 mt-2" data-testid="settings-op-status">Aktif: {fmtDate(settings.op_start)} s/d {fmtDate(settings.op_end)}</p>}
         <div className="mt-6 pt-5 border-t border-slate-100">
           <h3 className="text-sm font-semibold text-slate-800 mb-1">Hari Libur</h3>
-          <p className="text-sm text-slate-500 mb-3">Pada tanggal libur, semua transaksi (pencairan, pembayaran, tabungan) ditutup.</p>
+          <p className="text-sm text-slate-500 mb-3">Pada tanggal libur, transaksi petugas dan admin (pencairan, pembayaran, tabungan) ditutup. Admin Utama tetap bisa bertransaksi.</p>
           <div className="flex flex-wrap items-end gap-3">
             <Field label="Pilih tanggal libur"><Input type="date" value={hol} onChange={(e) => setHol(e.target.value)} disabled={dis} data-testid="settings-holiday-date" /></Field>
             <Button variant="outline" disabled={dis || !hol} data-testid="settings-holiday-add" onClick={() => { const h = [...new Set([...(f.holidays || []), hol])].sort(); setF({ ...f, holidays: h }); setHol(""); save({ holidays: h }); }}><Plus className="h-4 w-4 mr-1" />Tambah Libur</Button>

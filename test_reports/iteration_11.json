@@ -1,0 +1,35 @@
+{
+  "summary": "Iteration 11 tested Hari Libur, role-based profit and the identitas fields (izin_usaha, kode_pos). All writes ran in isolated TEST workspaces. Main settings were never written and were checked after the run: holidays [], izin_usaha '', kode_pos '', op_enabled false. Backend: 18/20 pytest tests pass. Holidays are deduped and sorted. Invalid dates ('2030-13-01', 'abc', '2030/01/01', '') return 400, and a non-root PUT returns 403. When a holiday is set to today, a petugas gets 403 with the 'Hari ini ditetapkan sebagai hari libur...' message on POST /payments, /savings/deposit and /loans. After the holiday is removed, payment and savings work again. Admin Utama is also blocked on savings and loans, BUT NOT on /payments (it returned 200). Profit: root dashboard can_profit=true, profit=35000 (adm 10k + bunga 20k + denda 5k). /ledger?type=profit returns 200 for the copy root and for the main root. Petugas and admin both get dashboard profit/bunga/denda=0 and can_profit=false, and /ledger?type=profit and ?type=angsuran,profit both return 403. Other types return 200. UI at 1920, TEST copy root: dash-card-profit is visible (Rp 35.000). In Pengaturan, adding 2 dates (one twice) gives 2 sorted chips, which persist after reload; removing a chip persists. Izin usaha and kode pos save and persist. Typing '12a-3b45' gives '12345'. /laporan-keuangan?type=profit shows 'Total Profit', and ledger-type-profit is present. Petugas and admin: dash-card-profit is hidden (7 cards), ledger-type-profit is not in the popover, and opening /laporan-keuangan?type=profit shows 'Semua jenis' / 'Total Masuk' (the profit param is ignored). Main Admin Utama (read-only): the profit card is visible and the profit filter works (Total Profit Rp 333.330).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/payments, POST /api/loans/{id}/payoff, POST /api/payments/bulk", "issue": "These endpoints call check_op only when the user is not root (`if not is_root(u): await check_op(u)`). On a holiday, Admin Utama can still record payments, payoffs and bulk payments, but is blocked on pencairan, topup and tabungan. This is inconsistent with 'all transactions blocked'. The same bypass applies to the op_start/op_end schedule. Decide the intended behaviour: block root everywhere, or exempt root everywhere."},
+      {"endpoint": "PUT /api/settings", "issue": "kode_pos is not validated on the backend. A PUT with '12a-45' is stored as-is. Only the frontend strips non-digits. Add a server-side digits-only check (re.sub or a 400)."},
+      {"endpoint": "GET /api/dashboard (non-root)", "issue": "biaya_adm is still returned and shown as the 'Biaya Adm' card for petugas/admin, and arus_masuk includes adm and denda. This is a partial profit component. Fine if intended."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Pengaturan > Hari Libur", "issues": ["settings-holiday-date uses the browser's native input type=date (mm/dd/yyyy) instead of a shadcn Calendar/Popover picker. The op_start/op_end inputs have the same issue."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter11_holiday_profit_identity.py", "/app/test_reports/pytest/pytest_iter11.xml", "/app/tests/seed_iter11_ui.py"],
+  "action_items": [
+    "MEDIUM: Make the holiday/op-schedule check consistent for Admin Utama. Today /payments, /payoff and /payments/bulk skip check_op for root, while /loans, /topup and /savings do not.",
+    "LOW: Validate kode_pos as digits-only in the PUT /settings backend.",
+    "LOW (optional): Use a shadcn date picker for Hari Libur."
+  ],
+  "critical_code_review_comments": [
+    "The LaporanKeuangan initial state filters 'profit' using isRoot from useAuth at first render. If auth is still loading at mount, a root user deep-linking ?type=profit could lose the filter. It worked in testing, but consider deriving it in an effect.",
+    "New workspaces copy every main setting, including holidays and op schedule. A copy created while main has a holiday inherits it. This is probably fine, but note it.",
+    "server.py is very large (>1700 lines). Consider splitting routers."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter11_holiday_profit_identity.py", "/app/tests/seed_iter11_ui.py"],
+  "success_rate": {"backend": "90% (18/20; the 2 failures are the minor issues above)", "frontend": "100% (all requested UI flows pass)"},
+  "seed_data_creation": "The pytest fixture created and deleted the TEST_IT11_* workspace (DELETE 200). The UI seed created TEST_UI11_d130cc (ws_4cfba913262d) with root, petugas and admin users, and it was torn down ({'ok': True}). No TEST_ workspaces remain. Main settings were never modified (verified holidays [], izin_usaha '', kode_pos '').",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: cd /app/backend && python -m pytest tests/test_iter11_holiday_profit_identity.py -n0. It creates and tears down its own workspace. test_root_also_blocked_on_payments and test_kodepos_backend_validation fail until the issues are fixed (or the intent is clarified). For the UI, run python /app/tests/seed_iter11_ui.py seed (prints the emails, password Test@1234), then teardown <ws>."
+}

@@ -95,6 +95,11 @@ Admin Utama (all access, all petugas), Admin / Petugas (menus assigned, see own/
 - Tunai auto = Kasbon + Storting + Administrasi − Dropan − Tabungan Keluar (daily, red if negative); TF stays manual
 - Self-tested (curl formula check + screenshot)
 
+## Iteration 16 (2026-11-06)
+- Pengaturan: Hari Libur (settings.holidays) blocks transactions for non-root (check_op; Admin Utama exempt everywhere); Nomor Izin Usaha + Kode Pos (digits validated) in identitas; kode pos on receipt
+- Profit RBAC: dashboard profit card + ledger profit filter only for admin_utama (main & copies); non-root /ledger?type=profit 403, dashboard profit=0
+- Tested iteration_11: backend 18/20 (root bypass inconsistency + kode_pos validation → fixed), frontend 100%
+
 ## Backlog
 - P1: Cashbond-funded disbursement accounting option (currently reduces kas at disbursement; setoran is info-only)
 - P1: Dashboard card dialog date filter (currently current month)
