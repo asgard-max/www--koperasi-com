@@ -40,7 +40,7 @@ TYPE_LABEL = {
     "cashbond_petugas": "Setoran Cashbond Petugas", "cashbond_konfirmasi": "Konfirmasi Cashbond Petugas",
 }
 DEFAULT_SETTINGS = {"nama_koperasi": "Koperasi Simpan Pinjam", "alamat": "", "telepon": "", "logo": "",
-                    "op_enabled": False, "op_start": "", "op_end": "",
+                    "op_enabled": False, "op_start": "", "op_end": "", "holidays": [], "izin_usaha": "", "kode_pos": "",
                     "def_adm_mode": "persen", "def_adm_value": 0, "def_tab_mode": "persen", "def_tab_value": 0}
 
 app = FastAPI()
@@ -142,6 +142,8 @@ async def check_op(u):
         t = today()
         if not (s["op_start"] <= t <= s["op_end"]):
             raise HTTPException(403, f"Di luar jadwal operasional ({s['op_start']} s/d {s['op_end']})")
+    if today() in (s.get("holidays") or []):
+        raise HTTPException(403, "Hari ini ditetapkan sebagai hari libur, transaksi tidak dapat dilakukan")
 
 
 def check_range(start, end):
@@ -350,6 +352,9 @@ class SettingsIn(BaseModel):
     nama_koperasi: Optional[str] = None
     alamat: Optional[str] = None
     telepon: Optional[str] = None
+    izin_usaha: Optional[str] = None
+    kode_pos: Optional[str] = None
+    holidays: Optional[List[str]] = None
     logo: Optional[str] = None
     op_enabled: Optional[bool] = None
     op_start: Optional[str] = None
@@ -1381,6 +1386,8 @@ async def ledger_report(ws, start, end, types=None, petugas_id=None, q=None, sco
 @api.get("/ledger")
 async def ledger(start: str, end: str, type: Optional[str] = None, petugas_id: Optional[str] = None, q: Optional[str] = None,
                  wilayah: Optional[str] = None, u=Depends(need("laporan_keuangan", "dasbor"))):
+    if "profit" in (type or "").split(",") and not is_root(u):
+        raise HTTPException(403, "Laporan profit hanya untuk Admin Utama")
     return await ledger_report(u["ws"], start, end, type, petugas_id, q, ledger_scope(u), wilayah)
 
 
@@ -1565,7 +1572,8 @@ async def dashboard(u=Depends(need("dasbor"))):
             "cashbond_petugas_modal": sum(p["modal"] for p in periods),
             "cashbond_petugas_sisa": sum(p["sisa"] for p in periods),
             "cashbond_petugas_used": sum(p["used"] for p in periods),
-            "bunga": bunga, "denda": denda, "profit": adm + bunga + denda, "arus_masuk": masuk, "arus_keluar": keluar,
+            "bunga": bunga if root else 0, "denda": denda if root else 0, "profit": adm + bunga + denda if root else 0,
+            "can_profit": root, "arus_masuk": masuk, "arus_keluar": keluar,
             "pinjaman_aktif": len(act), "total_nasabah": len(nas), "scope": "all" if root else "own",
             "staff": await staff_balances(ws, None if root else u["id"]), "wilayah": await wilayah_breakdown(u)}
 
@@ -1596,6 +1604,11 @@ async def write_settings(body: SettingsIn, u=Depends(need("pengaturan"))):
     for v in ("def_adm_value", "def_tab_value"):
         if v in upd and upd[v] < 0:
             raise HTTPException(400, "Nilai default tidak boleh negatif")
+    if "holidays" in upd:
+        try:
+            upd["holidays"] = sorted({date.fromisoformat(x).isoformat() for x in upd["holidays"]})
+        except ValueError:
+            raise HTTPException(400, "Format tanggal libur tidak valid")
     if upd.get("logo") and len(upd["logo"]) > 1_500_000:
         raise HTTPException(400, "Ukuran logo terlalu besar (maks 1 MB)")
     await get_settings(u["ws"])

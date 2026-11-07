@@ -51,7 +51,7 @@ export default function Dashboard() {
     <div>
       <PageHeader title="Dasbor" subtitle={`${d.scope === "all" ? "Seluruh data koperasi" : "Hanya data akun & wilayah kerja Anda"} — diperbarui otomatis setiap 15 detik. Klik kartu untuk melihat transaksinya.`} />
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-8 stagger">
-        {CARDS.map((c) => <Stat key={c.k} label={c.label} icon={c.icon} value={rp(c.val(d))} sub={c.sub(d)} onClick={() => open(c)} testid={`dash-card-${c.k}`} />)}
+        {CARDS.filter((c) => c.k !== "profit" || d.can_profit).map((c) => <Stat key={c.k} label={c.label} icon={c.icon} value={rp(c.val(d))} sub={c.sub(d)} onClick={() => open(c)} testid={`dash-card-${c.k}`} />)}
       </div>
       <Panel title="Saldo Modal Petugas (Real-time)">
         <DataTable testid="dash-staff-table" rows={d.staff} columns={[

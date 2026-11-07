@@ -9,6 +9,7 @@ import { ChevronDown } from "lucide-react";
 import { PageHeader, DataTable, DateRange, Field, NSelect, ExportBar, Stat } from "../components/common";
 import { api, errMsg, rp, monthStartStr, todayStr } from "../lib/api";
 import useWilayah from "../lib/useWilayah";
+import { useAuth } from "../context/AuthContext";
 import { ledgerColumns, ledgerFooter } from "../lib/ledger";
 
 const TYPES = {
@@ -20,9 +21,10 @@ const TYPES = {
 };
 
 export default function LaporanKeuangan() {
+  const { isRoot } = useAuth();
   const [sp] = useSearchParams();
   const [range, setRange] = useState([monthStartStr(), todayStr()]);
-  const [types, setTypes] = useState((sp.get("type") || "").split(",").filter(Boolean));
+  const [types, setTypes] = useState((sp.get("type") || "").split(",").filter((t) => t && (isRoot || t !== "profit")));
   const type = types.join(",");
   const [pid, setPid] = useState("");
   const [q, setQ] = useState("");
@@ -62,7 +64,7 @@ export default function LaporanKeuangan() {
             </div>
             <PopoverContent className="w-72 bg-white p-2 max-h-96 overflow-y-auto" align="start">
               <button className="text-xs text-emerald-700 font-semibold px-2 py-1 hover:underline" onClick={() => setTypes([])} data-testid="ledger-type-clear">Semua jenis (hapus pilihan)</button>
-              {Object.entries(TYPES).map(([k, v]) => (
+              {Object.entries(TYPES).filter(([k]) => isRoot || k !== "profit").map(([k, v]) => (
                 <label key={k} className="flex items-center gap-2 px-2 py-1.5 text-sm rounded hover:bg-slate-50 cursor-pointer">
                   <Checkbox checked={types.includes(k)} onCheckedChange={() => setTypes((s) => (s.includes(k) ? s.filter((x) => x !== k) : [...s, k]))} data-testid={`ledger-type-${k}`} />{v}
                 </label>

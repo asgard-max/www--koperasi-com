@@ -1,11 +1,11 @@
 import React, { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Upload, Save, AlertOctagon } from "lucide-react";
+import { Upload, Save, AlertOctagon, Plus, X } from "lucide-react";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Switch } from "../components/ui/switch";
 import { PageHeader, Panel, Field, FeeInput } from "../components/common";
-import { api, errMsg, fmtDate } from "../lib/api";
+import { api, errMsg, fmtDate, todayStr } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 
 const resizeImage = (file) =>
@@ -32,6 +32,7 @@ export default function Pengaturan() {
   const [f, setF] = useState(settings);
   const [code, setCode] = useState(workspace?.access_code || "");
   const [reset, setReset] = useState("");
+  const [hol, setHol] = useState("");
   useEffect(() => {
     setF(settings);
   }, [settings]);
@@ -50,7 +51,7 @@ export default function Pengaturan() {
     if (!file) return;
     const logo = await resizeImage(file);
     setF({ ...f, logo });
-    save({ logo, nama_koperasi: f.nama_koperasi, alamat: f.alamat, telepon: f.telepon });
+    save({ logo, nama_koperasi: f.nama_koperasi, alamat: f.alamat, telepon: f.telepon, izin_usaha: f.izin_usaha || "", kode_pos: f.kode_pos || "" });
   };
   const saveCode = async () => {
     try {
@@ -93,7 +94,11 @@ export default function Pengaturan() {
             <Field label="Nama Koperasi" className="sm:col-span-2"><Input value={f.nama_koperasi} onChange={(e) => setF({ ...f, nama_koperasi: e.target.value })} disabled={dis} data-testid="settings-name-input" /></Field>
             <Field label="Alamat"><Input value={f.alamat} onChange={(e) => setF({ ...f, alamat: e.target.value })} disabled={dis} data-testid="settings-address-input" /></Field>
             <Field label="Telepon"><Input value={f.telepon} onChange={(e) => setF({ ...f, telepon: e.target.value })} disabled={dis} data-testid="settings-phone-input" /></Field>
-            <div><Button className="bg-emerald-700 hover:bg-emerald-800" onClick={() => save({ nama_koperasi: f.nama_koperasi, alamat: f.alamat, telepon: f.telepon })} disabled={dis} data-testid="settings-save-btn"><Save className="h-4 w-4 mr-1" />Simpan</Button></div>
+            <div className="grid sm:grid-cols-2 gap-4">
+              <Field label="Nomor Izin Usaha"><Input value={f.izin_usaha || ""} onChange={(e) => setF({ ...f, izin_usaha: e.target.value })} disabled={dis} placeholder="Contoh: 123/BH/XII/2026" data-testid="settings-izin-input" /></Field>
+              <Field label="Kode Pos"><Input value={f.kode_pos || ""} inputMode="numeric" maxLength={10} onChange={(e) => setF({ ...f, kode_pos: e.target.value.replace(/[^\d]/g, "") })} disabled={dis} placeholder="Contoh: 12345" data-testid="settings-kodepos-input" /></Field>
+            </div>
+            <div><Button className="bg-emerald-700 hover:bg-emerald-800" onClick={() => save({ nama_koperasi: f.nama_koperasi, alamat: f.alamat, telepon: f.telepon, izin_usaha: f.izin_usaha || "", kode_pos: f.kode_pos || "" })} disabled={dis} data-testid="settings-save-btn"><Save className="h-4 w-4 mr-1" />Simpan</Button></div>
           </div>
         </div>
       </Panel>
@@ -116,6 +121,23 @@ export default function Pengaturan() {
           <Button variant="outline" onClick={() => save({ op_enabled: !!f.op_enabled, op_start: f.op_start, op_end: f.op_end })} disabled={dis} data-testid="settings-op-save-btn">Simpan Jadwal</Button>
         </div>
         {settings.op_enabled && <p className="text-xs text-emerald-700 mt-2" data-testid="settings-op-status">Aktif: {fmtDate(settings.op_start)} s/d {fmtDate(settings.op_end)}</p>}
+        <div className="mt-6 pt-5 border-t border-slate-100">
+          <h3 className="text-sm font-semibold text-slate-800 mb-1">Hari Libur</h3>
+          <p className="text-sm text-slate-500 mb-3">Pada tanggal libur, semua transaksi (pencairan, pembayaran, tabungan) ditutup.</p>
+          <div className="flex flex-wrap items-end gap-3">
+            <Field label="Pilih tanggal libur"><Input type="date" value={hol} onChange={(e) => setHol(e.target.value)} disabled={dis} data-testid="settings-holiday-date" /></Field>
+            <Button variant="outline" disabled={dis || !hol} data-testid="settings-holiday-add" onClick={() => { const h = [...new Set([...(f.holidays || []), hol])].sort(); setF({ ...f, holidays: h }); setHol(""); save({ holidays: h }); }}><Plus className="h-4 w-4 mr-1" />Tambah Libur</Button>
+          </div>
+          <div className="flex flex-wrap gap-2 mt-3" data-testid="settings-holiday-list">
+            {(f.holidays || []).length === 0 && <span className="text-xs text-slate-400">Belum ada hari libur.</span>}
+            {(f.holidays || []).map((h) => (
+              <span key={h} className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium ${h < todayStr() ? "border-slate-200 text-slate-400" : "border-amber-300 bg-amber-50 text-amber-800"}`} data-testid={`settings-holiday-${h}`}>
+                {new Date(`${h}T00:00:00`).toLocaleDateString("id-ID", { weekday: "short", day: "numeric", month: "short", year: "numeric" })}
+                {!dis && <button type="button" onClick={() => { const x = f.holidays.filter((y) => y !== h); setF({ ...f, holidays: x }); save({ holidays: x }); }} className="hover:text-red-600" data-testid={`settings-holiday-remove-${h}`}><X className="h-3 w-3" /></button>}
+              </span>
+            ))}
+          </div>
+        </div>
       </Panel>
       {workspace && (
         <Panel title="Kode Akses Salinan Ini">
