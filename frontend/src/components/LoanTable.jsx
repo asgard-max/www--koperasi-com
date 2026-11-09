@@ -36,8 +36,8 @@ export const loanFooter = (rows) => [{
 }];
 
 const schedCols = [
-  { key: "no", label: "Ke" }, { key: "due", label: "Jatuh Tempo", date: true, text: (r) => fmtDate(r.due) }, { key: "amount", label: "Angsuran", money: true },
-  { key: "status", label: "Status", text: (r) => (r.status === "lunas" ? "Lunas" : r.status === "sebagian" ? "Sebagian" : "Belum"), render: (r) => <span className={r.status === "lunas" ? "text-emerald-700 font-semibold" : r.status === "sebagian" ? "text-amber-600" : "text-slate-400"}>{r.status === "lunas" ? "Lunas" : r.status === "sebagian" ? "Sebagian" : "Belum"}</span> },
+  { key: "no", label: "Ke" }, { key: "due", label: "Jatuh Tempo", date: true, text: (r) => fmtDate(r.due) }, { key: "amount", label: "Angsuran", money: true, render: (r) => (r.libur ? <span className="text-slate-400">-</span> : rp(r.amount)) },
+  { key: "status", label: "Status", text: (r) => (r.libur ? "LIBUR" : r.status === "lunas" ? "Lunas" : r.status === "sebagian" ? "Sebagian" : "Belum"), render: (r) => (r.libur ? <span className="rounded bg-rose-100 text-rose-700 px-2 py-0.5 text-[10px] font-bold" data-testid="schedule-libur">LIBUR</span> : <span className={r.status === "lunas" ? "text-emerald-700 font-semibold" : r.status === "sebagian" ? "text-amber-600" : "text-slate-400"}>{r.status === "lunas" ? "Lunas" : r.status === "sebagian" ? "Sebagian" : "Belum"}</span>) },
 ];
 const payCols = (onReceipt) => [
   { key: "_no", label: "No" },
@@ -84,7 +84,7 @@ export const DetailDialog = ({ loan, onClose, onReceipt }) => (
               <div className="text-xs font-bold uppercase text-slate-500">Jadwal Angsuran</div>
               <ExportBar title={`Jadwal Angsuran ${loan.nasabah_name}`} subtitle={loanInfo(loan)} columns={schedCols} rows={loan.schedule} footer={[{ label: "Total", cells: { amount: loan.total_utang } }]} testid="schedule-export" />
             </div>
-            <DataTable testid="schedule-table" rows={loan.schedule} columns={schedCols} footer={[{ label: "Total", cells: { amount: loan.total_utang } }]} />
+            <DataTable testid="schedule-table" rows={loan.schedule} columns={schedCols} rowClass={(r) => (r.libur ? "bg-rose-50/60" : "")} footer={[{ label: "Total", cells: { amount: loan.total_utang } }]} />
           </div>
           <div>
             <div className="flex flex-wrap items-center justify-between gap-2 mb-2">

@@ -133,7 +133,7 @@ export default function BukuCicilan() {
       {months.map((m) => (
         <section key={m.month} className="space-y-2" data-testid={`buku-month-${m.month}`}>
           <h3 className="font-heading font-bold text-slate-700 text-sm md:text-base">{new Date(`${m.month}-01T00:00:00`).toLocaleDateString("id-ID", { month: "long", year: "numeric" })} <span className="text-xs font-normal text-slate-400">({fmtDate(m.from)} – {fmtDate(m.to)})</span></h3>
-          <BukuGrid rows={m.rows} onCell={onCell} onKet={setKet} onName={onName} month={m.month} from={m.from} to={m.to} />
+          <BukuGrid rows={m.rows} onCell={onCell} onKet={setKet} onName={onName} month={m.month} from={m.from} to={m.to} holidays={settings?.holidays} />
         </section>
       ))}
       <DetailDialog loan={detail} onClose={() => setDetail(null)} onReceipt={setReceipt} />

@@ -79,8 +79,8 @@ const BookTable = ({ d, onManual }) => {
         </thead>
         <tbody>
           {d.rows.map((r) => (
-            <tr key={r.date} className={r.future ? "bg-slate-50 text-slate-300" : r.date === todayStr() ? "bg-amber-50" : "bg-white"} data-testid={`storting-row-${r.day}`}>
-              <td className={`${td} text-center font-bold sticky left-0 bg-inherit`} style={{ boxShadow: "inset -1px 0 0 #94a3b8" }}>{r.day}</td>
+            <tr key={r.date} className={r.libur ? "bg-rose-50" : r.future ? "bg-slate-50 text-slate-300" : r.date === todayStr() ? "bg-amber-50" : "bg-white"} data-testid={`storting-row-${r.day}`}>
+              <td className={`${td} text-center font-bold sticky left-0 bg-inherit`} style={{ boxShadow: "inset -1px 0 0 #94a3b8" }}>{r.day}{r.libur && <div className="text-[8px] leading-none text-rose-600" data-testid={`storting-libur-${r.day}`}>LIBUR</div>}</td>
               {GROUPS.flatMap(([, cs]) => cs.map(([k]) => <td key={k} className={`${td} ${k.endsWith("_j") ? "bg-emerald-50/40 font-semibold" : ""}`}>{r.future ? "" : cell(r, k)}</td>))}
               <td className={td}>{num(r.kasbon)}</td>
               <td className={`${td} font-semibold ${r.tunai < 0 ? "text-red-600" : ""}`} data-testid={`storting-tunai-${r.day}`}>{r.future ? "" : num(r.tunai)}</td>

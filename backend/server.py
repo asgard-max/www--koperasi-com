@@ -244,15 +244,19 @@ def shift_holiday(d, ws):
 def schedule_dates(loan):
     d0 = date.fromisoformat(loan["start_date"])
     f = loan["frequency"]
+    ws = loan.get("ws")
     out = []
+    if f == "harian":
+        hol = HOLIDAYS.get(ws) or set()
+        x = d0
+        while len(out) < loan["tenor"]:
+            x += timedelta(days=1)
+            if x.isoformat() not in hol:
+                out.append(x)
+        return out
     for i in range(1, loan["tenor"] + 1):
-        if f == "harian":
-            x = d0 + timedelta(days=i)
-        elif f == "mingguan":
-            x = d0 + timedelta(weeks=i)
-        else:
-            x = add_months(d0, i)
-        out.append(shift_holiday(x, loan.get("ws")))
+        x = d0 + timedelta(weeks=i) if f == "mingguan" else add_months(d0, i)
+        out.append(shift_holiday(x, ws))
     return out
 
 
@@ -736,6 +740,11 @@ async def get_loan(lid: str, u=Depends(current_user)):
         cum += amt
         sched.append({"no": i + 1, "due": d.isoformat(), "amount": amt,
                       "status": "lunas" if ln["paid_total"] >= cum else ("sebagian" if ln["paid_total"] > cum - amt else "belum")})
+    if dues:
+        a, b = (ln["start_date"], dues[-1].isoformat())
+        sched += [{"no": "", "due": h, "amount": 0, "status": "libur", "libur": True}
+                  for h in HOLIDAYS.get(u["ws"]) or set() if a < h <= b]
+        sched.sort(key=lambda r: r["due"])
     ln["schedule"] = sched
     ln["payments"] = await find("payments", {"ws": u["ws"], "loan_id": lid}, [("ts", 1)])
     ln["state"] = loan_state(ln)
@@ -1536,7 +1545,7 @@ async def report_storting(month: Optional[str] = None, petugas_id: Optional[str]
         kb = by(kas, k)
         for x in acc:
             acc[x] += h[x]
-        rows.append({"date": k, "day": d.day, "future": d > today,
+        rows.append({"date": k, "day": d.day, "future": d > today, "libur": k in (HOLIDAYS.get(ws) or set()),
                      "ang_m": sum(1 for ln in new if ln["kind"] != "topup"), "ang_k": sum(1 for ln in done if ln.get("lunas_via") != "topup"),
                      "ang_j": len(act), "tg_m": sum(ln["angsuran"] for ln in new), "tg_k": sum(ln["angsuran"] for ln in done),
                      "tg_j": sum(ln["angsuran"] for ln in act), "drop_h": h["drop"], "drop_j": acc["drop"], "adm_h": h["adm"],

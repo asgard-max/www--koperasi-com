@@ -11,18 +11,19 @@ const stick = (left, w, on = true) => ({ ...(on ? { position: "sticky", left, zI
 const cellSum = (c) => c.reduce((s, p) => s + p.amount, 0);
 const NW = () => (wide() ? 170 : 140);
 
-const Cell = ({ r, i, onCell, month, from, to }) => {
+const Cell = ({ r, i, onCell, month, from, to, hol }) => {
   const ps = r.cells[i];
   const amt = cellSum(ps);
   const d = `${month}-${String(i + 1).padStart(2, "0")}`;
+  const libur = hol.has(d);
   const inRange = d >= from && d <= to && new Date(`${d}T00:00:00`).getDate() === i + 1;
-  const open = r.status === "aktif" && inRange && d >= r.date.slice(0, 10) && d <= todayStr();
+  const open = !libur && r.status === "aktif" && inRange && d >= r.date.slice(0, 10) && d <= todayStr();
   return (
-    <td className={`${td} p-0 text-right font-mono ${d === todayStr() ? "bg-amber-50" : !ps.length && !open ? "bg-slate-50" : ""}`} data-testid={`buku-cell-${month}-${r.loan_id}-${i + 1}`}>
+    <td className={`${td} p-0 text-right font-mono ${libur ? "bg-rose-50" : d === todayStr() ? "bg-amber-50" : !ps.length && !open ? "bg-slate-50" : ""}`} data-testid={`buku-cell-${month}-${r.loan_id}-${i + 1}`}>
       <button type="button" onClick={() => onCell(r, i, d)} disabled={!ps.length && !open}
-        title={ps.length ? ps.map((p) => p.receipt_no).join(", ") : open ? `Input cicilan tgl ${fmtDate(d)}` : ""}
+        title={libur ? "Hari libur" : ps.length ? ps.map((p) => p.receipt_no).join(", ") : open ? `Input cicilan tgl ${fmtDate(d)}` : ""}
         className={`w-full h-full min-h-[30px] px-1 transition-colors ${ps.length ? "text-emerald-800 font-semibold hover:bg-emerald-100" : open ? "hover:bg-amber-100 cursor-pointer" : "cursor-default"}`}>
-        {amt ? num(amt) : ""}{ps.length > 1 && <sup className="text-[8px] text-slate-400 ml-0.5">{ps.length}</sup>}
+        {amt ? num(amt) : libur ? <span className="block text-center text-[8px] font-bold text-rose-600" data-testid="buku-libur">LIBUR</span> : ""}{ps.length > 1 && <sup className="text-[8px] text-slate-400 ml-0.5">{ps.length}</sup>}
       </button>
     </td>
   );
@@ -39,7 +40,7 @@ const Tags = ({ r, idx }) => {
   );
 };
 
-const Row = ({ r, idx, onCell, onKet, onName, month, from, to }) => (
+const Row = ({ r, idx, onCell, onKet, onName, month, from, to, hol }) => (
   <tr className={`bg-white ${r.status !== "aktif" ? "opacity-70" : ""}`} data-testid={`buku-row-${month}-${idx}`}>
     <td className={`${td} text-center bg-white`} style={stick(0, 36)}>{idx + 1}</td>
     <td className={`${td} bg-white`} style={stick(36, 88, wide())}>{fmtDate(r.date)}</td>
@@ -52,7 +53,7 @@ const Row = ({ r, idx, onCell, onKet, onName, month, from, to }) => (
     <td className={`${td} text-right font-mono`}>{num(r.pokok)}</td>
     <td className={`${td} text-right font-mono`}>{num(r.angsuran)}</td>
     <td className={`${td} text-right font-mono font-semibold`}>{num(r.saldo)}</td>
-    {DAYS.map((d, i) => <Cell key={d} r={r} i={i} onCell={onCell} month={month} from={from} to={to} />)}
+    {DAYS.map((d, i) => <Cell key={d} r={r} i={i} onCell={onCell} month={month} from={from} to={to} hol={hol} />)}
     <td className={`${td} text-right font-mono font-bold bg-emerald-50/60`} data-testid={`buku-jumlah-${month}-${idx}`}>{tot(r.jumlah)}</td>
     <td className={`${td} min-w-[140px] p-0`}>
       <button type="button" onClick={() => onKet(r)} className="w-full text-left px-1.5 py-1.5 hover:bg-slate-100" data-testid={`buku-ket-${month}-${idx}`}>
@@ -64,9 +65,10 @@ const Row = ({ r, idx, onCell, onKet, onName, month, from, to }) => (
   </tr>
 );
 
-export default function BukuGrid({ rows, onCell, onKet, onName, month, from, to }) {
+export default function BukuGrid({ rows, onCell, onKet, onName, month, from, to, holidays = [] }) {
+  const hol = new Set(holidays);
   const sum = (f) => rows.reduce((s, r) => s + (f(r) || 0), 0);
-  const p = { onCell, onKet, onName, month, from, to };
+  const p = { onCell, onKet, onName, month, from, to, hol };
   return (
     <div className="overflow-auto max-h-[70vh] rounded-lg border border-slate-300 bg-white shadow-sm" data-testid={`buku-grid-${month}`}>
       <table className="border-collapse w-max min-w-full">
@@ -78,7 +80,10 @@ export default function BukuGrid({ rows, onCell, onKet, onName, month, from, to 
             <th className={th}>PJM</th>
             <th className={th}>Ags</th>
             <th className={th}>Saldo</th>
-            {DAYS.map((d) => <th key={d} className={`${th} min-w-[58px]`}>{d}</th>)}
+            {DAYS.map((d) => {
+              const lib = hol.has(`${month}-${String(d).padStart(2, "0")}`);
+              return <th key={d} className={`${th} min-w-[58px] ${lib ? "!bg-rose-100 !text-rose-700" : ""}`} title={lib ? "Hari libur" : ""}>{d}{lib && <div className="text-[8px] leading-none">LIBUR</div>}</th>;
+            })}
             <th className={`${th} min-w-[80px] bg-emerald-100`}>Jumlah</th>
             <th className={th}>Ket</th>
           </tr>
