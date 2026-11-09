@@ -740,7 +740,7 @@ async def get_loan(lid: str, u=Depends(current_user)):
         cum += amt
         sched.append({"no": i + 1, "due": d.isoformat(), "amount": amt,
                       "status": "lunas" if ln["paid_total"] >= cum else ("sebagian" if ln["paid_total"] > cum - amt else "belum")})
-    if dues:
+    if dues and ln["frequency"] == "harian":
         a, b = (ln["start_date"], dues[-1].isoformat())
         sched += [{"no": "", "due": h, "amount": 0, "status": "libur", "libur": True}
                   for h in HOLIDAYS.get(u["ws"]) or set() if a < h <= b]

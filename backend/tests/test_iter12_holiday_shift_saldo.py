@@ -81,6 +81,7 @@ def ctx():
         assert ok(A("GET", "/settings", main)).get("holidays") == main_hol_before, "main workspace holidays changed!"
 
 
+@pytest.mark.skip(reason="Superseded by test_iter13_holiday_skip_libur.py (schedule now includes libur rows; harian skips holidays)")
 class TestHolidayShift:
     def test_harian_single_and_consecutive(self, ctx):
         ln = ctx["mk"]("harian")

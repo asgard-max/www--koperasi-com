@@ -1,0 +1,20 @@
+{
+  "summary": "Tested the new holiday behaviour in isolated TEST workspaces, which were deleted at the end; main workspace holidays were checked and are unchanged. HARIAN loans: holidays are skipped with no stacking. Tenor stays at 10, all dates are unique, the holiday date is absent from the due dates and shows as a libur row (no='', amount 0, status 'libur'), and the last due date moves +1 for one holiday and +2 for two consecutive holidays. loan_state due_count and tunggakan drop by one installment per past holiday, and GET /loans matches GET /loans/{id}. Holidays on start_date or after the last due date are not listed. For MINGGUAN loans, a due date on a holiday moves to the next day. Storting rows have libur=true only on holiday dates. Removing the holiday restores the original schedule. UI: Loan detail shows a LIBUR badge row (schedule-libur) between installments 2 and 3. In Buku Cicilan the day-6 header is rose and reads '6 LIBUR', and the cell shows LIBUR with a disabled button (clicking opens no dialog), while the neighbouring day-5 cell is enabled. In Storting, storting-libur-6 is present and row 6 has bg-rose-50. All requested items passed.",
+  "backend_issues": {"critical": [], "minor": [
+    {"endpoint": "GET /api/loans/{id}", "issue": "Libur rows are added for every holiday between start_date and the last due date, whatever the frequency. A mingguan or bulanan loan therefore lists LIBUR rows for holidays that are not near any due date, which may confuse users. Consider showing libur rows for harian loans only, or only where a due date was shifted."}
+  ]},
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": ["/app/backend/tests/test_iter13_holiday_skip_libur.py", "/app/backend/tests/ui_seed13.py", "/app/test_reports/pytest/iter13.xml"],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "HOLIDAYS is an in-process cache. It is refreshed in get_settings and on startup, which is fine for a single worker, but it goes stale with multiple uvicorn workers.",
+    "server.py is 1770+ lines and should be split into modules.",
+    "Optional: limit libur schedule rows to harian loans (see the minor issue above)."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter13_holiday_skip_libur.py", "/app/backend/tests/ui_seed13.py", "/app/backend/tests/test_iter12_holiday_shift_saldo.py (TestHolidayShift marked skip: its assertions were for the old behaviour and no longer apply)"],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "seed_data_creation": "Created and then deleted the TEST_IT13_* and TEST_UI13_* workspaces. No main-workspace data was changed.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Use test_iter13_holiday_skip_libur.py for holiday regression (run with -n 0). For UI tests run `python ui_seed13.py`, which creates a workspace with a harian loan starting TD-6 and a holiday at TD-3. Log in with the printed email and Test@1234 (no access code needed). Afterwards run `python ui_seed13.py cleanup`."
+}

@@ -105,6 +105,11 @@ Admin Utama (all access, all petugas), Admin / Petugas (menus assigned, see own/
 - Storting SALDO = sisa utang (total_utang − payments up to month end) of loans in scope; decreases with every payment
 - Tested iteration_12: backend 100%, frontend 100%
 
+## Iteration 18 (2026-11-06)
+- Harian schedule skips holidays (no stacking; tenor same, end date later); mingguan/bulanan shift to next workday
+- LIBUR labels: Buku Cicilan day header + cells (disabled), Storting rows, loan Jadwal Angsuran (harian loans, libur rows)
+- Tested iteration_13: backend 100%, frontend 100%
+
 ## Backlog
 - P1: Cashbond-funded disbursement accounting option (currently reduces kas at disbursement; setoran is info-only)
 - P1: Dashboard card dialog date filter (currently current month)
