@@ -1,0 +1,34 @@
+{
+  "summary": "Iteration 12: tested due-date holiday shift (schedule_dates/shift_holiday + HOLIDAYS cache) and the Storting SALDO (Sisa Utang) header. Everything ran in an isolated TEST workspace (TEST_IT12_*), which was deleted at the end. Main workspace holidays stayed [] (checked before and after). Backend 6/6 pytest passed. Harian: a holiday on due #3 moves it to the next day. Two consecutive holidays move the due date past both. The schedule still has as many rows as the tenor and the total equals total_utang. Removing the holidays brings back the original dates. Holiday on the last installment moves it one day later. Mingguan and bulanan loans shift past 2 consecutive holidays. loan_state.next_due shifts in GET /loans/{id} and GET /loans. Storting saldo: equals sum(total_utang - paid) of active loans for petugas, for wilayah and for all. It goes down by X after POST /payments X. A loan paid off (lunas) counts 0. Previous-month saldo only counts payments up to that month's end and is unaffected by today's payment. A month before the loan existed gives 0. UI: the Pengaturan holiday text and holiday chip show. Storting storting-head-saldo shows 'SALDO (SISA UTANG) Rp 2.140.000' for all petugas and Rp 940.000 for one petugas, matching the API. The loan detail Jadwal Angsuran table shows the holiday 12/11 moved to 13/11, 10 rows, total Rp 1.200.000.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "schedule_dates (harian)", "issue": "A shifted due date can land on a date that already has an installment. Example: holiday on day 3 gives day 3 and day 4 both on 13/11. Consecutive holidays stack 3 or more installments on one day. That date then counts 2 or more installments in due_count and tunggakan. This matches the spec (next non-holiday day, tenor unchanged), but the product owner should confirm that stacking is the intended behaviour."},
+      {"endpoint": "POST /workspaces", "issue": "The new workspace copies the parent's settings, including holidays, even when copy_data=false. HOLIDAYS[wid] is only filled the first time get_settings(wid) runs (login, /auth/me or /settings), so stale or missing values are possible until then. DELETE /workspaces does not drop the HOLIDAYS[wid] cache entry. Both are low impact."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Pengaturan > Hari Libur / Jadwal Operasional, Storting month", "issues": ["Uses the browser's native input type=date / type=month (shows mm/dd/yyyy) instead of the shadcn Calendar date picker"]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter12_holiday_shift_saldo.py", "/app/test_reports/pytest/iter12.xml"],
+  "action_items": [
+    "Optional: decide whether stacked same-day installments after a harian holiday shift are intended, or whether the whole schedule should be pushed instead",
+    "Optional: when creating a workspace with copy_data=false, reset holidays (and maybe the op schedule) to empty; refresh HOLIDAYS[wid] after inserting settings; pop HOLIDAYS[wid] when deleting a workspace",
+    "Optional: replace the native date inputs with the shadcn Calendar"
+  ],
+  "critical_code_review_comments": [
+    "server.py is 1760 lines; split it into routers (loans, payments, reports, settings, workspaces)",
+    "The HOLIDAYS in-memory cache is per process. It works with the current --workers 1, but with several workers or replicas the cache goes stale after PUT /settings on another worker. Prefer loading holidays per request (for example, pass them into schedule_dates) or use a shared cache",
+    "report_storting loads every loan and payment for the scope on each call, which will get slow as data grows; consider aggregation"
+  ],
+  "updated_files": ["/app/backend/tests/test_iter12_holiday_shift_saldo.py"],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "seed_data_creation": "Isolated workspace TEST_IT12_* containing 2 petugas, staff-modal entries, 3+ loans and payments; deleted via DELETE /workspaces at the end. Main workspace untouched (holidays [] before and after).",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Run: cd /app/backend && python -m pytest tests/test_iter12_holiday_shift_saldo.py -n 0. Pytest.ini adds xdist -n, so use -n 0 to share the module fixture. Setting KEEP_WS=1 keeps the TEST workspace and writes its credentials to /tmp/it12_ws.json for UI checks; delete it afterwards. Never set holidays on the main workspace."
+}

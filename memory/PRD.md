@@ -100,6 +100,11 @@ Admin Utama (all access, all petugas), Admin / Petugas (menus assigned, see own/
 - Profit RBAC: dashboard profit card + ledger profit filter only for admin_utama (main & copies); non-root /ledger?type=profit 403, dashboard profit=0
 - Tested iteration_11: backend 18/20 (root bypass inconsistency + kode_pos validation → fixed), frontend 100%
 
+## Iteration 17 (2026-11-06)
+- Holiday-aware schedule: due dates on holidays shift to next non-holiday day (tenor unchanged; may stack with existing due date) via HOLIDAYS cache (get_settings/startup/settings update/ws create & delete)
+- Storting SALDO = sisa utang (total_utang − payments up to month end) of loans in scope; decreases with every payment
+- Tested iteration_12: backend 100%, frontend 100%
+
 ## Backlog
 - P1: Cashbond-funded disbursement accounting option (currently reduces kas at disbursement; setoran is info-only)
 - P1: Dashboard card dialog date filter (currently current month)

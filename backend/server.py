@@ -1678,6 +1678,7 @@ async def create_ws(body: WorkspaceIn, u=Depends(main_root)):
     src_settings = await get_settings(u["ws"])
     await db.settings.insert_one({**{k: v for k, v in src_settings.items() if k != "ws"}, "ws": wid,
                                   "nama_koperasi": src_settings["nama_koperasi"] if body.copy_data else body.name})
+    await get_settings(wid)
     if body.copy_data:
         for c in DATA_COLS + ["users"]:
             docs = await find(c, {"ws": u["ws"]})
@@ -1720,6 +1721,7 @@ async def delete_ws(wid: str, u=Depends(main_root)):
         raise HTTPException(404, "Salinan tidak ditemukan")
     for c in DATA_COLS + ["users", "settings", "login_history"]:
         await db[c].delete_many({"ws": wid})
+    HOLIDAYS.pop(wid, None)
     await db.workspaces.delete_one({"id": wid})
     return {"ok": True}
 
