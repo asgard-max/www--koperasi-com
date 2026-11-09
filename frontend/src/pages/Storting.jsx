@@ -55,7 +55,7 @@ const BookHead = ({ d, logo, nama }) => {
         {item("Nama", `${d.nama}${d.wilayah ? ` · ${d.wilayah}` : ""}`, "storting-head-nama")}
         {item("Bulan", m.toLocaleDateString("id-ID", { month: "long" }), "storting-head-bulan")}
         {item("Tahun", m.getFullYear(), "storting-head-tahun")}
-        {item("Saldo", rp(d.saldo), "storting-head-saldo")}
+        {item("Saldo (Sisa Utang)", rp(d.saldo), "storting-head-saldo")}
       </div>
     </div>
   );

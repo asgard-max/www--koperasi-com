@@ -127,12 +127,16 @@ async def main_root(u=Depends(current_user)):
     return u
 
 
+HOLIDAYS = {}
+
+
 async def get_settings(ws):
     s = await one("settings", {"ws": ws})
     if not s:
         s = {"ws": ws, **DEFAULT_SETTINGS}
         await db.settings.insert_one(dict(s))
         s.pop("_id", None)
+    HOLIDAYS[ws] = set(s.get("holidays") or [])
     return {**DEFAULT_SETTINGS, **s}
 
 
@@ -230,17 +234,25 @@ def add_months(d, n):
     return date(y, m, min(d.day, calendar.monthrange(y, m)[1]))
 
 
+def shift_holiday(d, ws):
+    hol = HOLIDAYS.get(ws) or set()
+    while d.isoformat() in hol:
+        d += timedelta(days=1)
+    return d
+
+
 def schedule_dates(loan):
     d0 = date.fromisoformat(loan["start_date"])
     f = loan["frequency"]
     out = []
     for i in range(1, loan["tenor"] + 1):
         if f == "harian":
-            out.append(d0 + timedelta(days=i))
+            x = d0 + timedelta(days=i)
         elif f == "mingguan":
-            out.append(d0 + timedelta(weeks=i))
+            x = d0 + timedelta(weeks=i)
         else:
-            out.append(add_months(d0, i))
+            x = add_months(d0, i)
+        out.append(shift_holiday(x, loan.get("ws")))
     return out
 
 
@@ -1493,9 +1505,12 @@ async def report_storting(month: Optional[str] = None, petugas_id: Optional[str]
     tarik = await find("ledger", {"ws": ws, **pq, **wq, "type": "penarikan_tabungan", "date": rng}, proj={"amount": 1, "date": 1})
     kas = await find("ledger", {"ws": ws, **pq, "type": "cashbond_petugas", "date": rng}, proj={"amount": 1, "date": 1})
     man = await find("storting_manual", {"ws": ws, **pq, "date": rng})
-    modal = await find("staff_modal", {"ws": ws, **pq, **wq, "date": {"$lte": e}}, proj={"amount": 1})
-    led = await find("ledger", {"ws": ws, **pq, **wq, "direction": {"$in": ["in", "out"]}, "date": {"$lte": e}}, proj={"direction": 1, "amount": 1, "type": 1})
-    saldo = sum(m["amount"] for m in modal) + sum(x["amount"] if x["direction"] == "in" else -x["amount"] for x in led if x["type"] != "modal")
+    paid_upto = await find("payments", {"ws": ws, "loan_id": {"$in": [x["id"] for x in loans]}, "date": {"$lte": e}}, proj={"loan_id": 1, "amount": 1})
+    paid = {}
+    for p in paid_upto:
+        paid[p["loan_id"]] = paid.get(p["loan_id"], 0) + p["amount"]
+    saldo = sum(0 if ln["status"] == "lunas" and (ln.get("lunas_at") or "")[:10] <= e else max(0, ln["total_utang"] - paid.get(ln["id"], 0))
+                for ln in loans if ln["date"][:10] <= e)
     nama = "Semua Petugas"
     if petugas_id:
         pu = await one("users", {"id": petugas_id, "ws": ws})
@@ -1617,6 +1632,7 @@ async def write_settings(body: SettingsIn, u=Depends(need("pengaturan"))):
         raise HTTPException(400, "Ukuran logo terlalu besar (maks 1 MB)")
     await get_settings(u["ws"])
     await db.settings.update_one({"ws": u["ws"]}, {"$set": upd})
+    await get_settings(u["ws"])
     return await get_settings(u["ws"])
 
 
@@ -1629,6 +1645,7 @@ async def reset_all(body: ConfirmIn, u=Depends(need("pengaturan"))):
         await db[c].delete_many({"ws": u["ws"]})
     await db.login_history.delete_many({"ws": u["ws"]})
     await db.settings.update_one({"ws": u["ws"]}, {"$set": DEFAULT_SETTINGS})
+    await get_settings(u["ws"])
     return {"ok": True}
 
 
@@ -1730,6 +1747,8 @@ async def startup():
                                    "password_hash": hash_pw(os.environ["ADMIN_PASSWORD"]), "role": "admin_utama",
                                    "wilayah": "", "menus": MENUS, "active": True, "created_at": now().isoformat()})
     await get_settings(MAIN)
+    async for s in db.settings.find({}, {"ws": 1, "holidays": 1}):
+        HOLIDAYS[s["ws"]] = set(s.get("holidays") or [])
     try:
         await asyncio.to_thread(init_storage)
     except Exception as e:
