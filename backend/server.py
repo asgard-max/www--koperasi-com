@@ -845,6 +845,62 @@ async def payoff(lid: str, body: PayoffIn, u=Depends(need("pinjaman", "pembayara
     return await record_payment(u, ln, ln["sisa"], body.denda, "pelunasan_cepat", body.note, body.date)
 
 
+class PayEditIn(BaseModel):
+    amount: float
+
+
+async def editable_payment(u, pid):
+    if not is_root(u):
+        await check_op(u)
+    p = await one("payments", {"id": pid, "ws": u["ws"]})
+    if not p:
+        raise HTTPException(404, "Transaksi tidak ditemukan")
+    ln = await scoped_loan(u, p["loan_id"])
+    if ln.get("lunas_via") == "topup":
+        raise HTTPException(400, "Pinjaman sudah dilunasi lewat top up, transaksi tidak dapat diubah")
+    return p, ln
+
+
+async def recalc_loan(ws, ln):
+    pays = await find("payments", {"ws": ws, "loan_id": ln["id"]}, [("ts", 1)])
+    paid = sum(x["amount"] for x in pays)
+    sisa = ln["total_utang"] - paid
+    upd = {"paid_total": paid, "sisa": sisa, "status": "lunas" if sisa <= 0 else "aktif"}
+    unset = {}
+    if sisa <= 0:
+        upd.update({"lunas_at": pays[-1]["ts"], "lunas_via": pays[-1]["kind"]})
+    else:
+        unset = {"lunas_at": "", "lunas_via": ""}
+    await db.loans.update_one({"id": ln["id"], "ws": ws}, {"$set": upd, **({"$unset": unset} if unset else {})})
+
+
+@api.put("/payments/{pid}")
+async def edit_payment(pid: str, body: PayEditIn, u=Depends(need("pembayaran", "buku_cicilan"))):
+    p, ln = await editable_payment(u, pid)
+    amount = round(body.amount)
+    if amount <= 0:
+        raise HTTPException(400, "Nominal harus lebih dari 0")
+    if amount > ln["sisa"] + p["amount"]:
+        raise HTTPException(400, "Nominal melebihi sisa utang")
+    bp = round(amount * ln["total_bunga"] / ln["total_utang"]) if ln["total_utang"] else 0
+    await db.payments.update_one({"id": pid, "ws": u["ws"]}, {"$set": {
+        "amount": amount, "total": amount + p.get("denda", 0), "bunga_part": bp, "edited_by": u["name"],
+        "edited_at": now().isoformat(), "old_amount": p.get("old_amount", p["amount"])}})
+    await db.ledger.update_one({"ws": u["ws"], "ref": pid, "type": {"$in": ["angsuran", "pelunasan_cepat"]}},
+                               {"$set": {"amount": amount, "bunga_part": bp, "edited_by": u["name"]}})
+    await recalc_loan(u["ws"], ln)
+    return await one("payments", {"id": pid, "ws": u["ws"]})
+
+
+@api.delete("/payments/{pid}")
+async def delete_payment(pid: str, u=Depends(need("pembayaran", "buku_cicilan"))):
+    p, ln = await editable_payment(u, pid)
+    await db.payments.delete_one({"id": pid, "ws": u["ws"]})
+    await db.ledger.delete_many({"ws": u["ws"], "ref": pid})
+    await recalc_loan(u["ws"], ln)
+    return {"ok": True}
+
+
 @api.get("/payments")
 async def list_payments(start: str, end: str, u=Depends(current_user)):
     check_range(start, end)

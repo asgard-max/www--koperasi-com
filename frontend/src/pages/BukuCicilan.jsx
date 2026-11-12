@@ -8,6 +8,7 @@ import { PageHeader, Panel, Field, NSelect, ExportBar, DateRange } from "../comp
 import { DetailDialog } from "../components/LoanTable";
 import BukuGrid, { DAYS } from "../components/BukuGrid";
 import BukuInputDialog from "../components/BukuInputDialog";
+import BukuPayItem from "../components/BukuPayItem";
 import ReceiptDialog from "../components/ReceiptDialog";
 import { api, errMsg, rp, fmtDate, todayStr, monthStartStr } from "../lib/api";
 import { paymentReceipt } from "../lib/receipt";
@@ -20,17 +21,12 @@ const exportCols = [
   ...DAYS.map((d) => ({ key: `c${d}`, label: String(d), money: true })), { key: "c31", label: "Tgl 31", money: true }, { key: "jumlah", label: "Jumlah", money: true }, { key: "ket", label: "Ket" },
 ];
 
-const CellInfo = ({ info, onClose, onReceipt, onAdd }) => (
+const CellInfo = ({ info, onClose, onReceipt, onAdd, onChanged }) => (
   <Dialog open={!!info} onOpenChange={(o) => !o && onClose()}>
     <DialogContent className="bg-white max-w-sm" data-testid="buku-cell-info">
       <DialogHeader><DialogTitle className="font-heading">Tgl {info && fmtDate(info.d)} — {info?.r.nasabah_name}</DialogTitle></DialogHeader>
       {info && info.ps.map((p, k) => (
-        <div key={p.id} className="text-sm space-y-1 border-b border-slate-100 pb-2">
-          {[["Jam", p.time], ["Nominal", rp(p.amount)], ["No Kwitansi", p.receipt_no], ["Angsuran ke", `${p.angsuran_ke} dari ${info.r.tenor}`], ["Petugas", p.petugas_name]].map(([a, v]) => (
-            <div key={a} className="flex justify-between"><span className="text-slate-500">{a}</span><b>{v}</b></div>
-          ))}
-          <Button size="sm" variant="outline" className="mt-1" onClick={() => onReceipt(p)} data-testid={`buku-cell-receipt-${k}`}>Lihat Kwitansi</Button>
-        </div>
+        <BukuPayItem key={p.id} p={p} k={k} tenor={info.r.tenor} locked={info.r.lunas_via === "topup"} onReceipt={onReceipt} onChanged={onChanged} />
       ))}
       {info?.r.status === "aktif" && <DialogFooter><Button className="bg-emerald-700 hover:bg-emerald-800" onClick={onAdd} data-testid="buku-cell-add">Tambah Cicilan Tgl Ini</Button></DialogFooter>}
     </DialogContent>
@@ -138,7 +134,7 @@ export default function BukuCicilan() {
       ))}
       <DetailDialog loan={detail} onClose={() => setDetail(null)} onReceipt={setReceipt} />
       <BukuInputDialog open={!!input} rows={rows} preset={input?.preset} onClose={() => setInput(null)} onDone={done} />
-      <CellInfo info={info} onClose={() => setInfo(null)} onReceipt={(p) => { setReceipt(paymentReceipt(p)); setInfo(null); }} onAdd={() => { setInput({ preset: { loan_id: info.r.loan_id, date: info.d } }); setInfo(null); }} />
+      <CellInfo info={info} onClose={() => setInfo(null)} onReceipt={(p) => { setReceipt(paymentReceipt(p)); setInfo(null); }} onAdd={() => { setInput({ preset: { loan_id: info.r.loan_id, date: info.d } }); setInfo(null); }} onChanged={() => { setInfo(null); load(); }} />
       <KetDialog row={ket} onClose={() => setKet(null)} onSaved={() => { setKet(null); load(); }} />
       <ReceiptDialog receipt={receipt} onClose={() => setReceipt(null)} />
     </div>
