@@ -15,7 +15,12 @@ export default function ReceiptDialog({ receipt, onClose }) {
         <div className="rounded-md border border-dashed border-slate-300 p-4 bg-slate-50">
           <div className="text-center">
             {settings?.logo && <img src={settings.logo} alt="logo" className="h-10 w-10 object-contain mx-auto mb-1" />}
-            <div className="font-heading font-bold">{settings?.nama_koperasi}</div>
+            <div className="font-heading font-bold" data-testid="receipt-koperasi">{settings?.nama_koperasi}</div>
+            <div className="text-[11px] text-slate-600 leading-snug mt-0.5" data-testid="receipt-identity">
+              {(settings?.alamat || settings?.kode_pos) && <div>{[settings?.alamat, settings?.kode_pos && `Kode Pos ${settings.kode_pos}`].filter(Boolean).join(", ")}</div>}
+              {settings?.telepon && <div>Telp: {settings.telepon}</div>}
+              {settings?.izin_usaha && <div>No. Izin Usaha: {settings.izin_usaha}</div>}
+            </div>
             <div className="text-xs font-semibold mt-2">{receipt.title}</div>
             <div className="text-[11px] text-slate-500" data-testid="receipt-no">No: {receipt.no}</div>
           </div>

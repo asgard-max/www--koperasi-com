@@ -40,7 +40,7 @@ export const monthStartStr = () => `${todayStr().slice(0, 8)}01`;
 export const fmtDate = (s) => (s ? s.slice(0, 10).split("-").reverse().join("/") : "-");
 export const fmtTs = (s) => (s ? `${fmtDate(s)} ${s.slice(11, 19)}` : "-");
 
-export const FREQ_LABEL = { harian: "Harian", mingguan: "Mingguan", bulanan: "Bulanan" };
+export const FREQ_LABEL = { harian: "Harian", mingguan: "Mingguan (1 minggu sekali)", "2mingguan": "2 Minggu Sekali", "3mingguan": "3 Minggu Sekali", bulanan: "Bulanan" };
 export const KIND_LABEL = { pinjaman: "Pinjaman", topup: "Top Up", cashbond: "Cashbond Nasabah" };
 export const ROLE_LABEL = { admin_utama: "Admin Utama", admin: "Admin", petugas: "Petugas" };
 export const STATUS_LABEL = {

@@ -53,9 +53,19 @@ export function buildReceiptPdf(r, settings) {
   doc.text(settings?.nama_koperasi || "Koperasi", 40, y + 2, { align: "center" });
   doc.setFont("helvetica", "normal");
   doc.setFontSize(7);
-  if (settings?.alamat) doc.text(`${settings.alamat}${settings.kode_pos ? ` ${settings.kode_pos}` : ""}`, 40, y + 6, { align: "center", maxWidth: 70 });
-  if (settings?.telepon) doc.text(`Telp: ${settings.telepon}`, 40, y + 9.5, { align: "center" });
-  y += 14;
+  const idLines = [
+    settings?.alamat && `${settings.alamat}${settings.kode_pos ? `, Kode Pos ${settings.kode_pos}` : ""}`,
+    !settings?.alamat && settings?.kode_pos && `Kode Pos ${settings.kode_pos}`,
+    settings?.telepon && `Telp: ${settings.telepon}`,
+    settings?.izin_usaha && `No. Izin Usaha: ${settings.izin_usaha}`,
+  ].filter(Boolean);
+  let iy = y + 6;
+  idLines.forEach((t) => {
+    const parts = doc.splitTextToSize(t, 70);
+    doc.text(parts, 40, iy, { align: "center" });
+    iy += parts.length * 3.2;
+  });
+  y = Math.max(y + 8, iy) + 2;
   doc.line(5, y, 75, y);
   doc.setFont("helvetica", "bold");
   doc.setFontSize(9);

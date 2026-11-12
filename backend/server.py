@@ -241,6 +241,9 @@ def shift_holiday(d, ws):
     return d
 
 
+WEEKS = {"mingguan": 1, "2mingguan": 2, "3mingguan": 3}
+
+
 def schedule_dates(loan):
     d0 = date.fromisoformat(loan["start_date"])
     f = loan["frequency"]
@@ -255,7 +258,7 @@ def schedule_dates(loan):
                 out.append(x)
         return out
     for i in range(1, loan["tenor"] + 1):
-        x = d0 + timedelta(weeks=i) if f == "mingguan" else add_months(d0, i)
+        x = d0 + timedelta(weeks=i * WEEKS[f]) if f in WEEKS else add_months(d0, i)
         out.append(shift_holiday(x, ws))
     return out
 
@@ -615,7 +618,7 @@ async def period_used(ws, period_id):
 async def create_loan_core(u, body: LoanIn, nas, kind, prev=None):
     if body.pokok <= 0 or body.tenor < 1:
         raise HTTPException(400, "Jumlah pinjaman dan tenor harus diisi")
-    if body.frequency not in ("harian", "mingguan", "bulanan"):
+    if body.frequency not in ("harian", "bulanan", *WEEKS):
         raise HTTPException(400, "Jenis angsuran tidak valid")
     P = round(body.pokok)
     sisa_lama = prev["sisa"] if prev else 0
