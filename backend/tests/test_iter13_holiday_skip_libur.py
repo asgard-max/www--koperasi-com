@@ -162,7 +162,7 @@ class TestMingguan:
             assert len(s) == 4 and s[1] == iso(date.fromisoformat(h) + timedelta(days=1))
             assert s[0] == base[0] and s[2:] == base[2:]
             lib = [r for r in d["schedule"] if r.get("libur")]
-            assert [r["due"] for r in lib] == [h]
+            assert lib == []  # iter14: libur rows only for harian loans
         finally:
             set_hol(ctx, [])
         assert dues(get(ctx, ln["id"])) == base

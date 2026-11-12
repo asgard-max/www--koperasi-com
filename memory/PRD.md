@@ -110,6 +110,11 @@ Admin Utama (all access, all petugas), Admin / Petugas (menus assigned, see own/
 - LIBUR labels: Buku Cicilan day header + cells (disabled), Storting rows, loan Jadwal Angsuran (harian loans, libur rows)
 - Tested iteration_13: backend 100%, frontend 100%
 
+## Iteration 19 (2026-11-09)
+- Loan frequency options: harian, mingguan, 2mingguan (14 hari), 3mingguan (21 hari), bulanan; auto due dates (holiday-shifted)
+- Receipt (dialog + PDF) shows full identity: nama, alamat + kode pos, telepon, no. izin usaha
+- Tested iteration_14: backend 100%, frontend 100%
+
 ## Backlog
 - P1: Cashbond-funded disbursement accounting option (currently reduces kas at disbursement; setoran is info-only)
 - P1: Dashboard card dialog date filter (currently current month)

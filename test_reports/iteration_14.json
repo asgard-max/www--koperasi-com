@@ -1,0 +1,23 @@
+{
+  "summary": "Tested the new frequencies and the receipt identity in isolated TEST workspaces, which were deleted afterwards. Main workspace settings were checked and are unchanged. BACKEND: all 12 new tests pass. Due dates step correctly from start_date: mingguan +7, 2mingguan +14/28/42/56 and 3mingguan +21 steps. Bulanan still clamps to month end. Invalid frequencies (4mingguan, weekly, empty, MINGGUAN) return 400. A 2mingguan due date that falls on a holiday moves to the next day, and no libur rows are added for non-harian loans. On a 2mingguan loan started 30 days ago, due_count=2, tunggakan=2x the installment, status macet and days_late=16. Payments give angsuran_ke 1, then 2, then '3-4' with lunas, and the schedule statuses update to match. Identity fields persist, and a non-numeric kode_pos returns 400. UI: the loan-frequency select has all 5 options. The confirm dialog shows 'Rp 300.000 x 4 (2 Minggu Sekali)', and the loan created from the UI gets dues +14 days apart. The pay dialog shows 'Angsuran ke: 1 dari 4'. The receipt dialog shows nama koperasi plus 'Jl. Sudirman No. 10, Jakarta, Kode Pos 10220 | Telp: 021-5551234 | No. Izin Usaha: 123/BH/XII/2026', and Jenis reads 'Pinjaman - 2 Minggu Sekali'. The PDF downloads with no page errors, and its text contains the same identity lines.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Pengaturan identity form", "issue": "In the first automated run, the nama_koperasi value typed straight after page mount was lost; the other fields typed after it were saved. This looks like the form state being re-initialised from settings after the async load and overwriting the first edit. It did not reproduce after waiting about 1.5s, so it is unlikely to affect normal users. Optionally, re-initialise the form state only once.", "selector": "[data-testid='settings-name-input']", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": []
+  },
+  "test_report_links": ["/app/backend/tests/test_iter14_freq_identity.py", "/app/backend/tests/ui_seed14.py", "/app/test_reports/pytest/iter14.xml"],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "server.py is about 1775 lines and should be split into modules (settings, loans, payments, workspaces).",
+    "HOLIDAYS is an in-process cache, so it will go stale with multiple workers."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter14_freq_identity.py (new)", "/app/backend/tests/ui_seed14.py (new)", "/app/backend/tests/test_iter13_holiday_skip_libur.py (mingguan libur-row assertion updated: libur rows are now harian-only)"],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "seed_data_creation": "Created and then deleted the TEST_IT14_* and TEST_UI14_* workspaces. One orphan TEST_UI14 workspace, left by a seed-script bug, was also deleted. No main-workspace data was changed.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Run test_iter14_freq_identity.py and test_iter13 with -n 0. For UI tests run `python ui_seed14.py`, which creates a workspace (email printed, password Test@1234); clean up with `python ui_seed14.py cleanup`. On Pengaturan, wait about 1.5s after load before filling inputs."
+}
