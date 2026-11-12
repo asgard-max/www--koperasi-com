@@ -1,0 +1,24 @@
+{
+  "summary": "Tested payment Edit and Hapus in isolated TEST_IT15 and TEST_UI15 workspaces, which were deleted afterwards. Main workspace settings were checked and are unchanged. BACKEND (12/12 pass): PUT /payments/{pid} updates amount, total (including denda), bunga_part, edited_by and old_amount; old_amount keeps the original value across repeated edits. The angsuran ledger entry (and the pelunasan_cepat entry) is updated, while the denda entry is left untouched. Loan paid_total and sisa are recalculated. An amount of 0 or negative returns 400; an amount above sisa+old returns 400; an unknown pid returns 404. Editing up to the full remaining amount makes the loan lunas (lunas_via=angsuran) and blocks further payments; editing down reopens it as aktif with lunas_at and lunas_via unset. DELETE removes the payment and all ledger entries with ref=pid (including denda) and recalculates the loan; lunas becomes aktif, and a deleted pelunasan_cepat payment reopens the loan with paid_total 0; a second delete returns 404. Payments on a loan lunas via top up return 400 for both edit and delete. A petugas from another wilayah gets 403/404. The owning petugas can edit (edited_by = petugas name). On a holiday the petugas gets 403 and root bypasses the check. Buku-cicilan jumlah reflects the edit. UI (100%): a filled cell opens buku-cell-info, which shows Edit and Hapus. Editing to 100.000 shows a toast, the modal closes, the cell, row jumlah, footer and Total Setoran update, and on reopening the modal shows 'Diubah oleh TEST_UIRoot15 (semula Rp 50.000)'. Delete cancel restores the buttons; delete confirm empties the cell and updates the totals. In Laporan Keuangan the angsuran row shows Rp 100.000 and the deleted payment row is gone.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "PUT/DELETE /api/payments/{pid}", "issue": "The payment's stored snapshot fields sisa_after, paid_total and angsuran_ke (and lunas) are not recalculated after an edit or delete, either on the edited payment or on later payments of the same loan. Verified: after editing 50.000 to 100.000, the loan has sisa=1.100.000 but the payment still has sisa_after=1.150.000 and paid_total=50.000. The receipt (lib/receipt.js uses Total Terbayar=p.paid_total and Sisa Utang=p.sisa_after) therefore shows wrong values when reprinted from 'Lihat Kwitansi'. The ledger description text ('angsuran ke X ... — LUNAS') is also stale."}
+    ]
+  },
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": ["/app/backend/tests/test_iter15_payment_edit_delete.py", "/app/backend/tests/ui_seed15.py", "/app/test_reports/pytest/iter15.xml"],
+  "action_items": [
+    "In recalc_loan, recompute each payment's running paid_total, sisa_after, angsuran_ke and lunas in ts order, so reprinted receipts are correct after an edit or delete."
+  ],
+  "critical_code_review_comments": [
+    "edit_payment and delete_payment write no audit trail for deletions; only edited_by/old_amount are kept for edits. Consider logging deletions (who, when, amount) for koperasi accountability.",
+    "server.py is about 1830 lines and should be split into modules."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter15_payment_edit_delete.py (new)", "/app/backend/tests/ui_seed15.py (new)"],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "seed_data_creation": "Created and then deleted the TEST_IT15_* and TEST_UI15_* workspaces. No main-workspace data was changed.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run with `pytest tests/test_iter15_payment_edit_delete.py -n 0`. For UI tests run `python ui_seed15.py`, which creates a workspace with 2 loans that each have a 50rb payment today (email printed, password Test@1234); clean up with `python ui_seed15.py cleanup`. Cell selector: buku-cell-{YYYY-MM}-{loan_id}-{day} button."
+}

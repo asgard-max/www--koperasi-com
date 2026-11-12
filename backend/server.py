@@ -863,7 +863,19 @@ async def editable_payment(u, pid):
 
 async def recalc_loan(ws, ln):
     pays = await find("payments", {"ws": ws, "loan_id": ln["id"]}, [("ts", 1)])
-    paid = sum(x["amount"] for x in pays)
+    a = ln["angsuran"] or 1
+    paid = 0
+    for x in pays:
+        ke_from = min(ln["tenor"], int(paid // a) + 1)
+        paid += x["amount"]
+        ke_to = min(ln["tenor"], math.ceil(paid / a))
+        ke = str(ke_from) if ke_to <= ke_from else f"{ke_from}-{ke_to}"
+        s_after = ln["total_utang"] - paid
+        await db.payments.update_one({"id": x["id"], "ws": ws}, {"$set": {"paid_total": paid, "sisa_after": s_after,
+                                                                         "angsuran_ke": ke, "lunas": s_after <= 0}})
+        typ = "pelunasan_cepat" if x["kind"] == "pelunasan_cepat" else "angsuran"
+        await db.ledger.update_one({"ws": ws, "ref": x["id"], "type": typ}, {"$set": {
+            "description": f"{TYPE_LABEL[typ]} {x['receipt_no']} (angsuran ke {ke} dari {ln['tenor']})" + (" — LUNAS" if s_after <= 0 else "")}})
     sisa = ln["total_utang"] - paid
     upd = {"paid_total": paid, "sisa": sisa, "status": "lunas" if sisa <= 0 else "aktif"}
     unset = {}
