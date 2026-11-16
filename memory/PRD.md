@@ -119,6 +119,10 @@ Admin Utama (all access, all petugas), Admin / Petugas (menus assigned, see own/
 - Buku Cicilan transaction modal: Edit nominal / Hapus per payment (PUT/DELETE /api/payments/{pid}); ledger synced; loan + all payment snapshots (paid_total, sisa_after, angsuran_ke, lunas, ledger desc) recalculated; blocked for loans lunas via top up
 - Tested iteration_15: backend 100%, frontend 100% (snapshot recalc fixed after)
 
+## Iteration 21 (2026-11-09)
+- New menu Operasional (below Owner): record operational expenses (tanggal, petugas, wilayah, kategori, nominal, keterangan) with confirm dialog; ledger type 'operasional' out reduces saldo kas & staff saldo; shows in Laporan Keuangan/Petugas; filters date range/petugas/wilayah, edit, delete, export
+- Tested iteration_16: backend 100%, frontend 100%; wilayah prefill for petugas added after
+
 ## Backlog
 - P1: Cashbond-funded disbursement accounting option (currently reduces kas at disbursement; setoran is info-only)
 - P1: Dashboard card dialog date filter (currently current month)

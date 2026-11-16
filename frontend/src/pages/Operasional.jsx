@@ -10,7 +10,7 @@ import { useAuth } from "../context/AuthContext";
 import useWilayah from "../lib/useWilayah";
 
 const KATEGORI = ["Transportasi / BBM", "Konsumsi", "Alat Tulis & Cetak", "Pulsa & Internet", "Listrik & Air", "Sewa Kantor", "Gaji / Honor", "Perawatan", "Lainnya"];
-const blank = (uid) => ({ id: null, petugas_id: uid, wilayah: "", kategori: KATEGORI[0], amount: 0, date: todayStr(), note: "" });
+const blank = (uid, wil = "") => ({ id: null, petugas_id: uid, wilayah: wil, kategori: KATEGORI[0], amount: 0, date: todayStr(), note: "" });
 
 const ConfirmDialog = ({ f, pname, onClose, onOk, busy }) => (
   <Dialog open={!!f} onOpenChange={(o) => !o && onClose()}>
@@ -41,7 +41,7 @@ export default function Operasional() {
   const [range, setRange] = useState({ start: monthStartStr(), end: todayStr() });
   const [fp, setFp] = useState("");
   const [fw, setFw] = useState("");
-  const [f, setF] = useState(blank(user.id));
+  const [f, setF] = useState(blank(user.id, user.wilayah || ""));
   const [confirm, setConfirm] = useState(null);
   const [busy, setBusy] = useState(false);
 
@@ -66,7 +66,7 @@ export default function Operasional() {
       else await api.post("/operasional", f);
       toast.success("Biaya operasional tercatat, saldo kas berkurang");
       setConfirm(null);
-      setF(blank(user.id));
+      setF(blank(user.id, user.wilayah || ""));
       load();
     } catch (e) {
       toast.error(errMsg(e));
@@ -121,7 +121,7 @@ export default function Operasional() {
         </div>
         <div className="flex gap-2 mt-5">
           <Button className="bg-emerald-700 hover:bg-emerald-800" onClick={ask} data-testid="ops-save-btn"><Save className="h-4 w-4 mr-1" />{f.id ? "Simpan Perubahan" : "Catat Pengeluaran"}</Button>
-          {f.id && <Button variant="outline" onClick={() => setF(blank(user.id))} data-testid="ops-cancel-btn"><X className="h-4 w-4 mr-1" />Batal</Button>}
+          {f.id && <Button variant="outline" onClick={() => setF(blank(user.id, user.wilayah || ""))} data-testid="ops-cancel-btn"><X className="h-4 w-4 mr-1" />Batal</Button>}
         </div>
       </Panel>
       <Panel className="md:p-6">

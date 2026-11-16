@@ -1,0 +1,24 @@
+{
+  "summary": "Tested the new Operasional (biaya operasional) feature end to end in isolated TEST workspaces, and deleted both workspaces afterwards (teardown returned 200). The main workspace's data and settings were not changed. Backend: 7 of 7 pytest tests passed. They cover: create writes a single ledger entry (type operasional, direction out, label 'Biaya Operasional', date = the given date); dashboard saldo_kas and the petugas's staff-balances saldo go down by the amount; nominal <=0, a future date or an unknown petugas returns 400 and writes no ledger entry; GET filters by start/end/petugas_id/wilayah; a range over 4 months or end<start returns 400; PUT updates amount/date and still leaves exactly one ledger entry; an invalid PUT returns 400 and leaves the ledger as it was; DELETE removes the record and its ledger entry and puts the saldo back, and a second DELETE returns 404; Laporan Petugas detail shows the entry; a non-root user is forced to their own petugas_id, sees only their own records, gets 404 on edit/delete of other people's records and can edit their own; a user without the menu gets 403. UI: the sidebar shows Operasional directly below Owner. For root the form works, wilayah is auto-filled from the chosen petugas, the confirm dialog shows the correct amount, Konfirmasi adds a row and updates ops-total, edit and delete work, the petugas/wilayah/date-range filters work, the >4-month range shows a toast, and an empty nominal shows a toast. Laporan Keuangan shows Biaya Operasional rows, the rekap, and the reduced balance. For non-root the petugas field is fixed to the user and the petugas filter is hidden. At 390px mobile there is no horizontal overflow (scrollWidth=390).",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Operasional form (non-root)", "issues": ["Wilayah Kerja is not pre-filled with the logged-in petugas's wilayah, either on load or after the form resets following a save. The user has to pick it every time. Minor UX point."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter16_operasional.py", "/app/backend/tests/ui_seed16.py", "/app/test_reports/pytest/pytest_iter16.xml"],
+  "action_items": ["Optional: for non-root users, default ops wilayah to user.wilayah (or the only entry in wilList) in blank()/reset"],
+  "critical_code_review_comments": [
+    "edit_ops overwrites input_by/input_by_id with the editor's details. The original creator is lost, and a root edit of a record a petugas entered makes the record invisible to that petugas if the petugas field changes. Consider keeping the original input_by or adding edited_by.",
+    "On edit, the ledger time is set to the current clock time even when the date is unchanged, because tx_time is called again. So the order of entries in Laporan Keuangan can shift after an edit. Minor.",
+    "Frontend edit sends the whole row object (ws, id, petugas_name, ts...) in the PUT body. Pydantic ignores the extra fields, so it works, but it is sloppy."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter16_operasional.py", "/app/backend/tests/ui_seed16.py"],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "seed_data_creation": "Created TEST_IT16_* and TEST_UI16_* workspaces and deleted both via DELETE /api/workspaces/{id}.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Run with `pytest tests/test_iter16_operasional.py -n 0` (it creates and tears down its own workspace). UI seed: `python ui_seed16.py` creates a workspace with 2 petugas (menus operasional, dasbor), each with 5jt modal, and writes /tmp/ui16.json (password Test@1234). Clean up with `python ui_seed16.py cleanup`. Selects are native <select>, so use select_option."
+}
