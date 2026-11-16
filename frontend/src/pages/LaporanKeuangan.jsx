@@ -14,10 +14,10 @@ import { ledgerColumns, ledgerFooter } from "../lib/ledger";
 
 const TYPES = {
   profit: "PROFIT (Adm + Bunga + Denda)",
-  modal: "Modal Staff", pencairan: "Pencairan Pinjaman", pencairan_topup: "Pencairan Top Up", pencairan_cashbond: "Pencairan Cashbond Nasabah",
+  pencairan: "Pencairan Pinjaman", pencairan_topup: "Pencairan Top Up", pencairan_cashbond: "Pencairan Cashbond Nasabah",
   adm: "Biaya Administrasi", tabungan_setor: "Setoran / Potongan Tabungan", angsuran: "Pembayaran Angsuran", denda: "Denda Keterlambatan",
   pelunasan_cepat: "Pelunasan Cepat", pelunasan_topup: "Pelunasan via Top Up", penarikan_tabungan: "Penarikan Tabungan",
-  cashbond_petugas: "Setoran Cashbond Petugas", cashbond_konfirmasi: "Konfirmasi Cashbond Petugas", operasional: "Biaya Operasional",
+  cashbond_petugas: "Setoran Cashbond", cashbond_konfirmasi: "Konfirmasi Cashbond", operasional: "Biaya Operasional",
 };
 
 export default function LaporanKeuangan() {

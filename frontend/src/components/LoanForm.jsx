@@ -69,7 +69,7 @@ export default function LoanForm({ mode = "pinjaman", prev, onDone }) {
   useEffect(() => {
     if (!prev) api.get("/nasabah").then((r) => setNasabah(r.data));
     api.get("/users/lite").then((r) => setUsers(r.data));
-    api.get("/cashbond/periods").then((r) => setPeriods(r.data.filter((p) => p.status === "open"))).catch(() => {});
+    api.get("/staff-balances").then((r) => setPeriods(r.data)).catch(() => {});
   }, [prev]);
 
   const c = useMemo(() => {
@@ -84,7 +84,7 @@ export default function LoanForm({ mode = "pinjaman", prev, onDone }) {
     return { P, sisaLama, bunga, total, angsuran: Math.ceil(total / tenor), base, adm, tab, cair: base - adm - tab };
   }, [f, prev]);
 
-  const cbPeriod = periods.find((p) => p.petugas_id === f.cashbond_petugas_id);
+  const cbPeriod = periods.find((p) => p.id === f.cashbond_petugas_id);
   const needColor = mode !== "pinjaman";
 
   const validate = () => {
@@ -94,7 +94,7 @@ export default function LoanForm({ mode = "pinjaman", prev, onDone }) {
     if (prev && c.P <= prev.sisa) return "Pinjaman top up harus lebih besar dari sisa utang lama";
     if (c.cair < 0) return "Biaya melebihi dana yang dicairkan";
     if (needColor && !f.color) return "Pilih kode warna terlebih dahulu";
-    if (f.source === "cashbond" && !cbPeriod) return "Petugas belum memiliki periode cashbond aktif";
+    if (f.source === "cashbond" && !cbPeriod) return "Saldo cashbond petugas belum tersedia";
     return null;
   };
 
@@ -164,17 +164,17 @@ export default function LoanForm({ mode = "pinjaman", prev, onDone }) {
           {mode !== "cashbond" && (
             <Field label="Sumber Dana">
               <NSelect value={f.source} onChange={set("source")} testid="loan-source">
-                <option value="kas">Kas / Modal Petugas</option>
-                <option value="cashbond">Potong Cashbond Petugas</option>
+                <option value="kas">Kas</option>
+                <option value="cashbond">Potong Saldo Cashbond</option>
               </NSelect>
             </Field>
           )}
           {f.source === "cashbond" && (
-            <Field label="Cashbond Petugas">
+            <Field label="Cashbond">
               <NSelect value={f.cashbond_petugas_id} onChange={set("cashbond_petugas_id")} testid="loan-cashbond-petugas" disabled={!isRoot}>
                 {(isRoot ? users : [user]).map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
               </NSelect>
-              <div className="text-[11px] text-slate-500 mt-1" data-testid="cashbond-sisa-info">{cbPeriod ? `Periode #${cbPeriod.period_no} — sisa ${rp(cbPeriod.sisa)}` : "Tidak ada periode cashbond aktif"}</div>
+              <div className="text-[11px] text-slate-500 mt-1" data-testid="cashbond-sisa-info">{cbPeriod ? `Saldo cashbond ${rp(cbPeriod.saldo)}` : "Saldo cashbond belum tersedia"}</div>
             </Field>
           )}
           <Field label="Catatan" className="sm:col-span-2 lg:col-span-3"><Input value={f.note} onChange={(e) => set("note")(e.target.value)} data-testid="loan-note" /></Field>

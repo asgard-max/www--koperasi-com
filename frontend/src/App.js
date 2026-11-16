@@ -15,7 +15,6 @@ import CashbondDetail from "./pages/CashbondDetail";
 import CashbondNasabah from "./pages/CashbondNasabah";
 import Tabungan from "./pages/Tabungan";
 import Adm from "./pages/Adm";
-import ModalStaff from "./pages/ModalStaff";
 import Storting from "./pages/Storting";
 import LaporanPetugas from "./pages/LaporanPetugas";
 import LaporanKeuangan from "./pages/LaporanKeuangan";
@@ -47,7 +46,7 @@ const PAGES = [
   ["/", "dasbor", Dashboard], ["/nasabah", "nasabah", Nasabah], ["/pinjaman", "pinjaman", Pinjaman],
   ["/pembayaran", "pembayaran", Pembayaran], ["/buku-cicilan", "buku_cicilan", BukuCicilan], ["/cashbond-petugas", "cashbond_petugas", CashbondPetugas],
   ["/cashbond-petugas/:id", "cashbond_petugas", CashbondDetail], ["/cashbond-nasabah", "cashbond_nasabah", CashbondNasabah],
-  ["/tabungan", "tabungan", Tabungan], ["/adm", "adm", Adm], ["/modal-staff", "modal_staff", ModalStaff],
+  ["/tabungan", "tabungan", Tabungan], ["/adm", "adm", Adm],
   ["/storting", "storting", Storting], ["/laporan-petugas", "laporan_petugas", LaporanPetugas],
   ["/laporan-keuangan", "laporan_keuangan", LaporanKeuangan], ["/user", "user", Users], ["/salinan", "salinan", Salinan],
   ["/owner", "owner", Owner], ["/operasional", "operasional", Operasional], ["/pengaturan", "pengaturan", Pengaturan],

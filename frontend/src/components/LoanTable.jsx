@@ -54,7 +54,7 @@ const summaryRows = (l) => [
   ["Pokok Pinjaman", rp(l.pokok)], ["Bunga Flat", `${l.bunga_pct}%`], ["Total Bunga", rp(l.total_bunga)], ["Total Utang", rp(l.total_utang)],
   ["Angsuran", `${rp(l.angsuran)} x ${l.tenor} (${FREQ_LABEL[l.frequency]})`], ["Biaya Administrasi", rp(l.adm)], ["Potongan Tabungan", rp(l.tabungan)],
   ...(l.sisa_lama ? [["Pelunasan Utang Lama (Top Up)", rp(l.sisa_lama)]] : []),
-  ["Dana Dicairkan", rp(l.cair)], ["Sumber Dana", l.source === "cashbond" ? "Cashbond Petugas" : "Kas"], ["Denda / Hari", rp(l.denda_per_hari)],
+  ["Dana Dicairkan", rp(l.cair)], ["Sumber Dana", l.source === "cashbond" ? "Cashbond" : "Kas"], ["Denda / Hari", rp(l.denda_per_hari)],
   ["Terbayar", rp(l.paid_total)], ["Sisa Utang", rp(l.sisa)], ["Status", l.status === "lunas" ? "Lunas" : "Aktif"], ["Input oleh", l.input_by],
 ].map(([k, v]) => ({ k, v }));
 const fullSections = (l, onReceipt) => [

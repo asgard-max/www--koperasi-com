@@ -25,7 +25,7 @@ export default function LaporanPetugas() {
     { key: "wilayah", label: "Wilayah Kerja", text: (r) => (r.wilayahs || []).join(", "), render: (r) => (r.wilayahs?.length ? r.wilayahs.join(", ") : "-") }, { key: "total_nasabah", label: "Total Nasabah", right: true },
     { key: "periode_transaksi", label: "Jml Transaksi", right: true },
     { key: "periode_masuk", label: "Masuk (periode)", money: true }, { key: "periode_keluar", label: "Keluar (periode)", money: true },
-    { key: "saldo", label: "Saldo Modal", money: true, cls: "font-bold" },
+    { key: "saldo", label: "Saldo Cashbond", money: true, cls: "font-bold" },
   ];
   const s = (k) => summary.reduce((a, r) => a + r[k], 0);
   const sFooter = [{ label: "Total", cells: { periode_masuk: s("periode_masuk"), periode_keluar: s("periode_keluar"), saldo: s("saldo") } }];

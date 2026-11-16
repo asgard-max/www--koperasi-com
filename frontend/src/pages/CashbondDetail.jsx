@@ -70,7 +70,7 @@ export default function CashbondDetail() {
       <Dialog open={ask} onOpenChange={setAsk}>
         <DialogContent className="bg-white max-w-sm">
           <DialogHeader><DialogTitle>Konfirmasi laporan cashbond?</DialogTitle></DialogHeader>
-          <p className="text-sm text-slate-600">Periode ini akan ditutup. Setoran modal berikutnya untuk {p.petugas_name} akan membuat periode baru mulai dari nol.</p>
+          <p className="text-sm text-slate-600">Periode ini akan ditutup sebagai catatan. Saldo cashbond {p.petugas_name} tetap berjalan; setoran berikutnya membuka periode baru.</p>
           <DialogFooter><Button className="bg-emerald-700 hover:bg-emerald-800" onClick={confirm} data-testid="cashbond-confirm-yes-btn">Ya, Sesuai</Button></DialogFooter>
         </DialogContent>
       </Dialog>
