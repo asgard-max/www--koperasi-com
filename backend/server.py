@@ -1682,7 +1682,8 @@ async def report_storting(month: Optional[str] = None, petugas_id: Optional[str]
         done = [ln for ln in loans if lun(ln) == k]
         act = [ln for ln in loans if ln["date"][:10] <= k and not (lun(ln) and lun(ln) <= k)]
         mrow = [m for m in man if m["date"] == k]
-        h = {"drop": sum(ln["pokok"] for ln in new), "adm": sum(ln.get("adm", 0) for ln in new), "tab": by(tarik, k),
+        drop = sum(ln["pokok"] for ln in new)
+        h = {"drop": drop, "adm": round(drop * 0.10), "tab": by(tarik, k),
              "st": by(pays, k) + sum(ln.get("sisa_lama", 0) for ln in new if ln["kind"] == "topup")}
         kb = by(kas, k)
         for x in acc:

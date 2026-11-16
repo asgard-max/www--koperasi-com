@@ -123,6 +123,10 @@ Admin Utama (all access, all petugas), Admin / Petugas (menus assigned, see own/
 - New menu Operasional (below Owner): record operational expenses (tanggal, petugas, wilayah, kategori, nominal, keterangan) with confirm dialog; ledger type 'operasional' out reduces saldo kas & staff saldo; shows in Laporan Keuangan/Petugas; filters date range/petugas/wilayah, edit, delete, export
 - Tested iteration_16: backend 100%, frontend 100%; wilayah prefill for petugas added after
 
+## Iteration 22 (2026-11-16)
+- Storting Administrasi Harian = 10% × Dropan Harian (storting menu only; Jumlah & Tunai follow)
+- Self-tested via curl
+
 ## Backlog
 - P1: Cashbond-funded disbursement accounting option (currently reduces kas at disbursement; setoran is info-only)
 - P1: Dashboard card dialog date filter (currently current month)

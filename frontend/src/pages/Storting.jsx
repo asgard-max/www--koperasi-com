@@ -156,7 +156,7 @@ export default function Storting() {
         <Panel className="md:p-6">
           <BookHead d={d} logo={settings?.logo} nama={settings?.nama_koperasi} />
           <BookTable d={d} onManual={setManual} />
-          <p className="text-xs text-slate-500 mt-2">{d.editable ? "Storting = angsuran + pelunasan + pelunasan via top up. Tunai = Kasbon + Storting + Administrasi − Dropan − Tabungan Keluar. Klik sel TF untuk mengisi transfer." : "Storting = angsuran + pelunasan + pelunasan via top up. Tunai = Kasbon + Storting + Administrasi − Dropan − Tabungan Keluar. Pilih satu petugas untuk mengisi TF."}</p>
+          <p className="text-xs text-slate-500 mt-2">{d.editable ? "Administrasi = 10% dari Dropan harian. Storting = angsuran + pelunasan + pelunasan via top up. Tunai = Kasbon + Storting + Administrasi − Dropan − Tabungan Keluar. Klik sel TF untuk mengisi transfer." : "Administrasi = 10% dari Dropan harian. Storting = angsuran + pelunasan + pelunasan via top up. Tunai = Kasbon + Storting + Administrasi − Dropan − Tabungan Keluar. Pilih satu petugas untuk mengisi TF."}</p>
         </Panel>
       )}
       <ManualDialog row={manual} onClose={() => setManual(null)} onSave={save} />
