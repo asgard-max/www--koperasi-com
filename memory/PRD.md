@@ -127,6 +127,12 @@ Admin Utama (all access, all petugas), Admin / Petugas (menus assigned, see own/
 - Storting Administrasi Harian = 10% × Dropan Harian (storting menu only; Jumlah & Tunai follow)
 - Self-tested via curl
 
+## Iteration 23 (2026-11-16)
+- Modal Staff menu/page/endpoints removed; Modal Awal dashboard card removed; old 'modal' ledger rows ignored (start from zero, not deleted)
+- 'Cashbond Petugas' → 'Cashbond' = main account per petugas: saldo = all ledger in − out (setoran now 'in', startup migration of old 'info'); period confirm keeps saldo running; cashbond-source loans check saldo
+- Cashbond page: saldo cards per petugas, setoran form, mutasi (GET /api/cashbond/mutasi), periods
+- Tested iteration_17: backend 100%, frontend 100%; dead staff-modal API removed + confirm description fixed after
+
 ## Backlog
 - P1: Cashbond-funded disbursement accounting option (currently reduces kas at disbursement; setoran is info-only)
 - P1: Dashboard card dialog date filter (currently current month)

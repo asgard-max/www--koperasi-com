@@ -1280,55 +1280,6 @@ async def delete_file(fid: str, u=Depends(need("nasabah"))):
     return {"ok": True}
 
 
-# ---------- staff modal ----------
-@api.get("/staff-modal")
-async def list_modal(u=Depends(need("modal_staff", "dasbor"))):
-    return await find("staff_modal", {"ws": u["ws"], **({} if is_root(u) else {"petugas_id": u["id"]})}, [("ts", 1)])
-
-
-@api.post("/staff-modal")
-async def add_modal(body: ModalIn, u=Depends(need("modal_staff"))):
-    root_only(u)
-    p = await resolve_petugas(u, body.petugas_id)
-    t = tx_time(body.date)
-    doc = {"id": nid(), "ws": u["ws"], "petugas_id": p["id"], "petugas_name": p["name"], "amount": round(body.amount),
-           "wilayah": body.wilayah, "date": t.date().isoformat(), "note": body.note, "ts": t.isoformat(),
-           "input_by": u["name"]}
-    await db.staff_modal.insert_one(dict(doc))
-    if body.wilayah and not p.get("wilayah"):
-        await db.users.update_one({"id": p["id"], "ws": u["ws"]}, {"$set": {"wilayah": body.wilayah}})
-    await post_ledger(u, "modal", "in", doc["amount"], f"Modal staff untuk {p['name']}" + (f" — wilayah {body.wilayah}" if body.wilayah else ""),
-                      None, doc["id"], petugas={**p, "wilayah": body.wilayah or p.get("wilayah", "")})
-    return doc
-
-
-@api.put("/staff-modal/{mid}")
-async def edit_modal(mid: str, body: ModalIn, u=Depends(need("modal_staff"))):
-    root_only(u)
-    p = await resolve_petugas(u, body.petugas_id)
-    dset = {}
-    if body.date:
-        t2 = tx_time(body.date)
-        dset = {"date": t2.date().isoformat(), "ts": t2.isoformat(), "time": t2.strftime("%H:%M:%S")}
-    await db.staff_modal.update_one({"id": mid, "ws": u["ws"]}, {"$set": {
-        "petugas_id": p["id"], "petugas_name": p["name"], "amount": round(body.amount), "wilayah": body.wilayah,
-        "note": body.note, **({"date": dset["date"], "ts": dset["ts"]} if dset else {})}})
-    if body.wilayah and not p.get("wilayah"):
-        await db.users.update_one({"id": p["id"], "ws": u["ws"]}, {"$set": {"wilayah": body.wilayah}})
-    await db.ledger.update_one({"ws": u["ws"], "ref": mid, "type": "modal"}, {"$set": {
-        "amount": round(body.amount), "petugas_id": p["id"], "petugas_name": p["name"], "wilayah": body.wilayah or p.get("wilayah", ""), **dset,
-        "description": f"Modal staff untuk {p['name']} (diedit)" + (f" — wilayah {body.wilayah}" if body.wilayah else "")}})
-    return {"ok": True}
-
-
-@api.delete("/staff-modal/{mid}")
-async def del_modal(mid: str, u=Depends(need("modal_staff"))):
-    root_only(u)
-    await db.staff_modal.delete_one({"id": mid, "ws": u["ws"]})
-    await db.ledger.delete_many({"ws": u["ws"], "ref": mid, "type": "modal"})
-    return {"ok": True}
-
-
 class OpsIn(BaseModel):
     petugas_id: Optional[str] = None
     wilayah: str = ""
@@ -1498,8 +1449,9 @@ async def cb_confirm(pid: str, u=Depends(need("cashbond_petugas"))):
     await db.cashbond_periods.update_one({"id": pid}, {"$set": {"status": "confirmed", "confirmed_at": t.isoformat(),
                                                                 "confirmed_by": u["name"], "final_used": p["used"], "final_sisa": p["sisa"]}})
     pet = await one("users", {"id": p["petugas_id"], "ws": u["ws"]}) or {"id": p["petugas_id"], "name": p["petugas_name"]}
+    saldo = (await staff_balances(u["ws"], p["petugas_id"]) or [{"saldo": 0}])[0]["saldo"]
     await post_ledger(u, "cashbond_konfirmasi", "info", p["used"],
-                      f"Konfirmasi laporan cashbond periode #{p['period_no']} — terpakai, sisa Rp {p['sisa']:,.0f}".replace(",", "."),
+                      f"Konfirmasi laporan cashbond periode #{p['period_no']} — saldo cashbond berjalan Rp {saldo:,.0f}".replace(",", "."),
                       None, pid, petugas=pet)
     return {"ok": True}
 

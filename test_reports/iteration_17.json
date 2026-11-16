@@ -1,0 +1,38 @@
+{
+  "summary": "Tested the change that makes Cashbond the main account for each petugas, end to end, in isolated TEST_IT17_* workspaces. All workspaces were deleted afterwards (DELETE returned 200). The main workspace's settings and saldo_kas did not change. Backend: 7 of 7 pytest tests passed. A setoran of 1.000.000 gives a staff-balances saldo, dashboard cashbond_saldo and saldo_kas of 1.000.000. modal_awal is 0. The ledger row is direction 'in'. A legacy POST /staff-modal (777.000) has no effect on saldo, the dashboard or the ledger. GET /ledger excludes type modal, and type=modal returns []. A loan with pokok 500.000, adm 5% and tab 2% gives saldo 535.000. Angsuran 60.000 brings it to 595.000. Operasional 15.000 brings it to 580.000. A tabungan deposit of 50.000 brings it to 630.000 and a withdrawal of 20.000 brings it to 610.000. Confirming the period leaves saldo unchanged, and confirming it again returns 400. A new setoran opens period #2 and saldo becomes 810.000. A cashbond-source loan with cair greater than saldo returns 400 'Saldo cashbond tidak cukup', and the new nasabah is rolled back. A petugas with zero saldo also gets 400. A loan within saldo works and is linked to the open period. GET /cashbond/mutasi returns rows plus saldo_awal and saldo_akhir (710.000), and all expected types are present. A non-root user is forced to their own petugas_id: petugas B asking for petugas A's mutasi gets empty rows. end<start returns 400. A non-root user gets 403 on setoran. UI: the sidebar shows 'Cashbond', with no 'Cashbond Petugas' and no 'Modal Staff'. /modal-staff redirects to the dashboard. The dashboard has no Modal Awal card, has dash-card-cbp 'Saldo Cashbond', and shows both 'Saldo Cashbond per Petugas' and 'per Wilayah Kerja' tables with correct totals. On /cashbond-petugas the saldo cards are correct. A setoran added through the UI updates the card (petugas B goes to 300.000). The petugas filter narrows both the cards and the mutasi. The date-range filter works. The periods table shows Dikonfirmasi and Berjalan. The loan form has a 'Potong Saldo Cashbond' option, and cashbond-sisa-info updates for each selected petugas (Rp 710.000 / Rp 300.000). For non-root users the setoran form and petugas filter are hidden. On 390px mobile there is no horizontal overflow.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST/PUT/DELETE /api/staff-modal", "issue": "The Modal Staff endpoints still exist and work for root (POST returned 200). They still write 'modal' ledger rows and staff_modal docs. These are ignored everywhere so they do no harm, but the API is dead and was not removed. staff_modal is also still used for wilayahs in staff_balances and /wilayah."},
+      {"endpoint": "POST /api/cashbond/periods/{pid}/confirm", "issue": "The konfirmasi ledger description says 'sisa Rp X' using period.modal - usage. This differs from the real account saldo (for example, the description says 'sisa Rp 1.000.000' when the saldo is 610.000), which can confuse users now that saldo is the account balance."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Dashboard", "issues": ["'Saldo Kas' and 'Saldo Cashbond' cards always show the same value (both = all ledger in-out), so one is redundant."]},
+      {"screen": "Cashbond mobile 390px", "issues": ["The date-range inputs' calendar icon is slightly clipped on the right edge. Uses native date inputs rather than a shadcn calendar (an existing pattern in the app)."]},
+      {"screen": "LoanForm", "issues": ["There is no client-side check that cair is within the cashbond saldo. The user only sees the backend 400 toast. Optional: warn inline when c.cair > cbPeriod.saldo."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter17_cashbond_main.py", "/app/test_reports/pytest/pytest_iter17.xml"],
+  "action_items": [
+    "Optional: remove or disable the /api/staff-modal write endpoints (POST/PUT/DELETE) since the menu was removed",
+    "Optional: reword the konfirmasi ledger description so it does not show a period 'sisa' that conflicts with the account saldo",
+    "Optional: merge or differentiate the Saldo Kas and Saldo Cashbond dashboard cards"
+  ],
+  "critical_code_review_comments": [
+    "create_loan_core: the cashbond saldo check uses staff_balances(ws, pid), which loads every ledger row in the workspace into memory to compute one petugas. The same O(N) full scan happens in dashboard and wilayah_breakdown on every 15s poll. Consider a Mongo aggregation ($match petugas_id, $group by direction).",
+    "There is a race on cashbond-source loans: the saldo check and the ledger insert are not atomic, so two simultaneous loans can overdraw the account.",
+    "The dashboard computes 'masuk' with x['type'] != 'modal', which is redundant because the query already excludes modal.",
+    "The startup migration update_many(cashbond_petugas info->in) runs on every boot. It is idempotent, so this is fine."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter17_cashbond_main.py"],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "flaky_tests": ["One KEEP_WS run reported a teardown ERROR on test_07 (most likely the main-workspace dashboard saldo_kas comparison while another agent was active). It did not happen in 2 other runs, and main saldo_kas stayed stable at 3.000.000."],
+  "seed_data_creation": "Created TEST_IT17_* workspaces through the main admin and deleted every one via DELETE /api/workspaces/{id}. Main workspace data was not touched.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Run with: cd /app/backend && python -m pytest tests/test_iter17_cashbond_main.py -n0 -v. Use KEEP_WS=1 to keep the workspace for UI testing; details go to /tmp/it17_ws.json (petugas emails are test_pet17{A,B}{suf}@test.com, password Test@1234). Delete it afterwards. pytest.ini adds xdist, so pass -n0."
+}
