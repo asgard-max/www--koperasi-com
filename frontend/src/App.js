@@ -22,6 +22,7 @@ import LaporanKeuangan from "./pages/LaporanKeuangan";
 import Users from "./pages/Users";
 import Salinan from "./pages/Salinan";
 import Owner from "./pages/Owner";
+import Operasional from "./pages/Operasional";
 import Pengaturan from "./pages/Pengaturan";
 import { MENU_LIST } from "./lib/api";
 
@@ -49,7 +50,7 @@ const PAGES = [
   ["/tabungan", "tabungan", Tabungan], ["/adm", "adm", Adm], ["/modal-staff", "modal_staff", ModalStaff],
   ["/storting", "storting", Storting], ["/laporan-petugas", "laporan_petugas", LaporanPetugas],
   ["/laporan-keuangan", "laporan_keuangan", LaporanKeuangan], ["/user", "user", Users], ["/salinan", "salinan", Salinan],
-  ["/owner", "owner", Owner], ["/pengaturan", "pengaturan", Pengaturan],
+  ["/owner", "owner", Owner], ["/operasional", "operasional", Operasional], ["/pengaturan", "pengaturan", Pengaturan],
 ];
 
 const LoginRoute = () => {

@@ -30,14 +30,15 @@ MAIN = "main"
 MAX_USERS = 20
 MAX_RANGE_DAYS = 123
 MENUS = ["dasbor", "nasabah", "pinjaman", "pembayaran", "buku_cicilan", "cashbond_petugas", "cashbond_nasabah", "tabungan", "adm",
-         "modal_staff", "storting", "laporan_petugas", "laporan_keuangan", "user", "salinan", "owner", "pengaturan"]
-DATA_COLS = ["nasabah", "loans", "payments", "ledger", "savings_tx", "staff_modal", "cashbond_periods", "cashbond_usage", "files", "storting_manual"]
+         "modal_staff", "storting", "laporan_petugas", "laporan_keuangan", "user", "salinan", "owner", "operasional", "pengaturan"]
+DATA_COLS = ["nasabah", "loans", "payments", "ledger", "savings_tx", "staff_modal", "cashbond_periods", "cashbond_usage", "files", "storting_manual", "operasional"]
 TYPE_LABEL = {
     "modal": "Modal Staff", "pencairan": "Pencairan Pinjaman", "pencairan_topup": "Pencairan Top Up",
     "pencairan_cashbond": "Pencairan Cashbond Nasabah", "adm": "Biaya Administrasi", "tabungan_setor": "Setoran / Potongan Tabungan",
     "angsuran": "Pembayaran Angsuran", "denda": "Denda Keterlambatan", "pelunasan_cepat": "Pelunasan Cepat",
     "pelunasan_topup": "Pelunasan via Top Up", "penarikan_tabungan": "Penarikan Tabungan",
     "cashbond_petugas": "Setoran Cashbond Petugas", "cashbond_konfirmasi": "Konfirmasi Cashbond Petugas",
+    "operasional": "Biaya Operasional",
 }
 DEFAULT_SETTINGS = {"nama_koperasi": "Koperasi Simpan Pinjam", "alamat": "", "telepon": "", "logo": "",
                     "op_enabled": False, "op_start": "", "op_end": "", "holidays": [], "izin_usaha": "", "kode_pos": "",
@@ -1327,6 +1328,76 @@ async def del_modal(mid: str, u=Depends(need("modal_staff"))):
     root_only(u)
     await db.staff_modal.delete_one({"id": mid, "ws": u["ws"]})
     await db.ledger.delete_many({"ws": u["ws"], "ref": mid, "type": "modal"})
+    return {"ok": True}
+
+
+class OpsIn(BaseModel):
+    petugas_id: Optional[str] = None
+    wilayah: str = ""
+    kategori: str = "Lainnya"
+    amount: float
+    date: Optional[str] = None
+    note: str = ""
+
+
+async def ops_post(u, body, doc_id):
+    p = await resolve_petugas(u, body.petugas_id if is_root(u) else u["id"])
+    if round(body.amount) <= 0:
+        raise HTTPException(400, "Nominal harus lebih dari 0")
+    t = tx_time(body.date)
+    doc = {"id": doc_id, "ws": u["ws"], "petugas_id": p["id"], "petugas_name": p["name"], "wilayah": body.wilayah,
+           "kategori": body.kategori.strip()[:60] or "Lainnya", "amount": round(body.amount), "note": body.note.strip()[:300],
+           "date": t.date().isoformat(), "time": t.strftime("%H:%M:%S"), "ts": t.isoformat(), "input_by": u["name"], "input_by_id": u["id"]}
+    await db.ledger.delete_many({"ws": u["ws"], "ref": doc_id, "type": "operasional"})
+    await post_ledger(u, "operasional", "out", doc["amount"], f"Biaya operasional: {doc['kategori']}" + (f" — {doc['note']}" if doc["note"] else ""),
+                      None, doc_id, petugas={**p, "wilayah": body.wilayah or p.get("wilayah", "")})
+    return doc
+
+
+async def ops_get(u, oid):
+    o = await one("operasional", {"id": oid, "ws": u["ws"]})
+    if not o or (not is_root(u) and o["petugas_id"] != u["id"] and o.get("input_by_id") != u["id"]):
+        raise HTTPException(404, "Data operasional tidak ditemukan")
+    if not is_root(u):
+        await check_op(u)
+    return o
+
+
+@api.get("/operasional")
+async def list_ops(start: str, end: str, petugas_id: Optional[str] = None, wilayah: Optional[str] = None, u=Depends(need("operasional"))):
+    check_range(start, end)
+    q = {"ws": u["ws"], "date": {"$gte": start, "$lte": end}}
+    if not is_root(u):
+        q["$or"] = [{"petugas_id": u["id"]}, {"input_by_id": u["id"]}]
+    elif petugas_id:
+        q["petugas_id"] = petugas_id
+    if wilayah:
+        q["wilayah"] = wilayah
+    return await find("operasional", q, [("date", 1), ("ts", 1)])
+
+
+@api.post("/operasional")
+async def add_ops(body: OpsIn, u=Depends(need("operasional"))):
+    if not is_root(u):
+        await check_op(u)
+    doc = await ops_post(u, body, nid())
+    await db.operasional.insert_one(dict(doc))
+    return doc
+
+
+@api.put("/operasional/{oid}")
+async def edit_ops(oid: str, body: OpsIn, u=Depends(need("operasional"))):
+    await ops_get(u, oid)
+    doc = await ops_post(u, body, oid)
+    await db.operasional.replace_one({"id": oid, "ws": u["ws"]}, dict(doc))
+    return doc
+
+
+@api.delete("/operasional/{oid}")
+async def del_ops(oid: str, u=Depends(need("operasional"))):
+    await ops_get(u, oid)
+    await db.operasional.delete_one({"id": oid, "ws": u["ws"]})
+    await db.ledger.delete_many({"ws": u["ws"], "ref": oid, "type": "operasional"})
     return {"ok": True}
 
 

@@ -79,5 +79,6 @@ export const MENU_LIST = [
   { key: "user", label: "User", path: "/user" },
   { key: "salinan", label: "Salinan Proyek", path: "/salinan" },
   { key: "owner", label: "Owner", path: "/owner", gap: true },
+  { key: "operasional", label: "Operasional", path: "/operasional" },
   { key: "pengaturan", label: "Pengaturan", path: "/pengaturan" },
 ];
