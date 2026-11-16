@@ -133,6 +133,14 @@ Admin Utama (all access, all petugas), Admin / Petugas (menus assigned, see own/
 - Cashbond page: saldo cards per petugas, setoran form, mutasi (GET /api/cashbond/mutasi), periods
 - Tested iteration_17: backend 100%, frontend 100%; dead staff-modal API removed + confirm description fixed after
 
+## Iteration 24 (2026-11-16)
+- User: "setoran cashbond dan saldo kas di hitung sebagai modal berjalan. saat cashbond di konfirmasi oleh petugas sistem akan menutup periode cashbond tersebut, mengosongkan saldo kas di dashboard dan cashbond dan mengarsipkan datanya... hapus menu cashbond nasabah di sistem"
+- Saldo Cashbond/Saldo Kas = unarchived ledger in−out (CUR filter). Confirm (Admin Utama or owning petugas) archives ledger rows (archived, archive_period_id), stores final_masuk/keluar/saldo → saldo 0 until new setoran opens next period
+- Petugas can input own setoran; CashbondDetail shows period mutations/archive + confirm dialog
+- Archived transactions cannot be edited/deleted (guard_archived on payments, savings, operasional, loan delete)
+- Cashbond Nasabah menu/page/dashboard card removed; kind=cashbond loans rejected
+- Tested iteration_18: backend 10/10, frontend 100%; archive guard added after
+
 ## Backlog
 - P1: Cashbond-funded disbursement accounting option (currently reduces kas at disbursement; setoran is info-only)
 - P1: Dashboard card dialog date filter (currently current month)

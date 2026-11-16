@@ -223,6 +223,11 @@ async def post_ledger(u, type_, direction, amount, desc, nasabah=None, ref=None,
     return doc
 
 
+async def guard_archived(ws, refs):
+    if await db.ledger.count_documents({"ws": ws, "ref": {"$in": refs}, "archived": True, "type": {"$ne": "cashbond_konfirmasi"}}):
+        raise HTTPException(400, "Transaksi sudah diarsipkan di periode cashbond yang dikonfirmasi, tidak bisa diubah/dihapus")
+
+
 def calc_amt(mode, val, base):
     v = float(val or 0)
     return round(base * v / 100) if mode == "persen" else round(v)
@@ -365,7 +370,7 @@ class ModalIn(BaseModel):
 
 class CashbondIn(BaseModel):
     date: Optional[str] = None
-    petugas_id: str
+    petugas_id: Optional[str] = None
     amount: float
     note: str = ""
 
@@ -761,6 +766,7 @@ async def delete_loan(lid: str, u=Depends(need("pinjaman"))):
         raise HTTPException(404, "Pinjaman tidak ditemukan")
     if await db.loans.count_documents({"ws": u["ws"], "prev_loan_id": lid}):
         raise HTTPException(400, "Pinjaman ini sudah di-top up, hapus pinjaman top up terlebih dahulu")
+    await guard_archived(u["ws"], [lid] + [p["id"] for p in await find("payments", {"ws": u["ws"], "loan_id": lid})])
     if ln.get("tabungan"):
         await db.nasabah.update_one({"id": ln["nasabah_id"], "ws": u["ws"]}, {"$inc": {"savings": -ln["tabungan"]}})
     if ln.get("prev_loan_id"):
@@ -888,6 +894,7 @@ async def recalc_loan(ws, ln):
 @api.put("/payments/{pid}")
 async def edit_payment(pid: str, body: PayEditIn, u=Depends(need("pembayaran", "buku_cicilan"))):
     p, ln = await editable_payment(u, pid)
+    await guard_archived(u["ws"], [pid])
     amount = round(body.amount)
     if amount <= 0:
         raise HTTPException(400, "Nominal harus lebih dari 0")
@@ -906,6 +913,7 @@ async def edit_payment(pid: str, body: PayEditIn, u=Depends(need("pembayaran", "
 @api.delete("/payments/{pid}")
 async def delete_payment(pid: str, u=Depends(need("pembayaran", "buku_cicilan"))):
     p, ln = await editable_payment(u, pid)
+    await guard_archived(u["ws"], [pid])
     await db.payments.delete_one({"id": pid, "ws": u["ws"]})
     await db.ledger.delete_many({"ws": u["ws"], "ref": pid})
     await recalc_loan(u["ws"], ln)
@@ -1104,6 +1112,7 @@ async def scoped_saving(u, tid):
 @api.put("/savings/tx/{tid}")
 async def edit_saving(tid: str, body: SavingEditIn, u=Depends(need("tabungan"))):
     t = await scoped_saving(u, tid)
+    await guard_archived(u["ws"], [tid])
     amt = round(body.amount)
     if amt <= 0:
         raise HTTPException(400, "Jumlah harus lebih dari 0")
@@ -1124,6 +1133,7 @@ async def edit_saving(tid: str, body: SavingEditIn, u=Depends(need("tabungan")))
 @api.delete("/savings/tx/{tid}")
 async def delete_saving(tid: str, u=Depends(need("tabungan"))):
     t = await scoped_saving(u, tid)
+    await guard_archived(u["ws"], [tid])
     await db.savings_tx.delete_one({"id": tid, "ws": u["ws"]})
     if await recompute_savings(u["ws"], t["nasabah_id"]) is None:
         await db.savings_tx.insert_one(dict(t))
@@ -1337,6 +1347,7 @@ async def add_ops(body: OpsIn, u=Depends(need("operasional"))):
 @api.put("/operasional/{oid}")
 async def edit_ops(oid: str, body: OpsIn, u=Depends(need("operasional"))):
     await ops_get(u, oid)
+    await guard_archived(u["ws"], [oid])
     doc = await ops_post(u, body, oid)
     await db.operasional.replace_one({"id": oid, "ws": u["ws"]}, dict(doc))
     return doc
@@ -1345,6 +1356,7 @@ async def edit_ops(oid: str, body: OpsIn, u=Depends(need("operasional"))):
 @api.delete("/operasional/{oid}")
 async def del_ops(oid: str, u=Depends(need("operasional"))):
     await ops_get(u, oid)
+    await guard_archived(u["ws"], [oid])
     await db.operasional.delete_one({"id": oid, "ws": u["ws"]})
     await db.ledger.delete_many({"ws": u["ws"], "ref": oid, "type": "operasional"})
     return {"ok": True}
@@ -1388,6 +1400,8 @@ async def period_detail(ws, p, rows=True):
     p["masuk"] = sum(x["amount"] for x in led if x["direction"] == "in")
     p["keluar"] = sum(x["amount"] for x in led if x["direction"] == "out")
     p["saldo"] = p["masuk"] - p["keluar"]
+    if p["status"] != "open" and "final_saldo" in p:
+        p["masuk"], p["keluar"], p["saldo"] = p["final_masuk"], p["final_keluar"], p["final_saldo"]
     p["used"], p["sisa"] = p["keluar"], p["saldo"]
     p["rows"] = led if rows else []
     return p

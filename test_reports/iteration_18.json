@@ -1,0 +1,35 @@
+{
+  "summary": "Iteration 18 tested the cashbond period archive feature and the removal of Cashbond Nasabah. Everything ran in an isolated workspace, TEST_IT18_*, with a TEST root user and petugas A/B. The workspace was deleted at the end (DELETE returned 200). The main project's saldo_kas and period count did not change, and no real periods were confirmed. Backend: 10 of 10 pytest tests pass. POST /loans with kind=cashbond returns 400 and the new nasabah is rolled back. Setoran 1.000.000 + loan (pokok 500k, adm 5%, tab 2%) + angsuran 60k gives saldo 595k, which matches dashboard saldo_kas/cashbond_saldo/arus_masuk/arus_keluar. GET /periods/{id} for an open period returns rows with a running saldo. Petugas B's setoran that named petugas A as petugas_id was credited to B. Petugas B trying to confirm or GET A's period gets 404. After the admin confirms: A's staff-balances saldo is 0, the dashboard only counts B, and the period is confirmed with final_masuk/keluar/saldo stored and archived rows returned. Confirming again returns 400. /ledger still includes the archived history. A new setoran opens period #2 with saldo equal to the deposit. A petugas can confirm their own period, which sets their saldo to 0. UI: there is no Cashbond Nasabah in the sidebar or on the dashboard, and /cashbond-nasabah redirects to the dashboard. The Cashbond page shows the saldo cards and the period table with the Setoran/Total Masuk/Total Keluar/Saldo Akhir/Status columns. Rincian, then Konfirmasi & Tutup Periode, then the dialog, then Ya worked: the button disappears, the title shows 'Dikonfirmasi & diarsipkan', the cards drop to Rp 0 and dashboard Saldo Kas/Saldo Cashbond drop to Rp 0. A petugas sees their own name in a disabled field, has no filter, and a self-setoran of 150k opened period #3 with the card showing Rp 150.000.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "PUT/DELETE /api/payments/{id} (and other edits of ledger rows)", "issue": "You can still edit or delete a payment whose ledger row is already archived in a confirmed period. The edit changes the archived row in place. In the test, editing 60k to 70k made the confirmed period's live masuk/saldo 605k, but final_saldo stays 595k and the 'Konfirmasi cashbond' row also still says 595k. The extra 10k never reaches the current period's saldo. The periods list and detail recompute from live rows instead of using final_*. So the archive is not immutable and the history becomes inconsistent."},
+      {"endpoint": "POST /api/cashbond/setoran", "issue": "CashbondIn.petugas_id is still required (422 if missing), even though it is ignored for non-root users. The frontend sends it, so this is low impact."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Cashbond page, 'Mutasi Rekening Cashbond' panel", "issues": ["The mutasi table includes archived rows from previous periods and keeps a running saldo across them (for example 905.000), while the saldo card shows 150.000 for the open period. Users may find this confusing. Consider filtering mutasi to the current period by default or adding a period separator or reset."]},
+      {"screen": "Cashbond setoran form and mutasi range", "issues": ["Uses the browser's native input type=date instead of a shadcn Calendar/Popover date picker."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter18_cashbond_archive.py", "/app/test_reports/pytest/pytest_iter18.xml"],
+  "action_items": [
+    "Block edit/delete of payments, loans, operasional and tabungan entries whose ledger rows are archived (archived=True), or post the reversal into the current period. Also have period list/detail for confirmed periods use the stored final_masuk/final_keluar/final_saldo.",
+    "Optional: make CashbondIn.petugas_id Optional.",
+    "Optional UX: scope 'Mutasi Rekening Cashbond' to the current (unarchived) period by default, or show period boundaries."
+  ],
+  "critical_code_review_comments": [
+    "cb_confirm archives every unarchived ledger row of the petugas (not only rows with ref=period). This is intended, but rows posted while no period is open are folded into the next confirmed period.",
+    "period_detail for confirmed periods recomputes from live ledger rows, so it is not tamper-proof (see the minor backend issue).",
+    "server.py is 1880 lines; consider splitting it into routers."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter18_cashbond_archive.py"],
+  "success_rate": {"backend": "100% (10/10)", "frontend": "100% of requested flows"},
+  "seed_data_creation": "Isolated workspace TEST_IT18_* (root + 2 petugas + TEST_nas18 + loan, payments, setoran, periods) was created and then deleted via DELETE /api/workspaces/{id}. The main project was not touched.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: cd /app/backend && python -m pytest tests/test_iter18_cashbond_archive.py -n0 -v. It creates and deletes its own workspace. With KEEP_WS=1 it keeps the workspace for UI testing and writes /tmp/it18_ws.json (root email test_r18{suf}@test.com, petugas test_pet18{A,B}{suf}@test.com, password Test@1234). Delete the workspace afterwards with the main admin. test_10 edits an archived payment on purpose to show the archive-inconsistency issue; it prints the result and does not assert."
+}
