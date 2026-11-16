@@ -5,16 +5,27 @@ import { ArrowLeft, CheckCircle2 } from "lucide-react";
 import { Button } from "../components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "../components/ui/dialog";
 import { PageHeader, DataTable, Stat, Panel, ExportBar } from "../components/common";
-import { api, errMsg, rp, fmtDate, fmtTs, KIND_LABEL } from "../lib/api";
+import { api, errMsg, rp, fmtDate, fmtTs } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
+
+const columns = [
+  { key: "_no", label: "No" },
+  { key: "date", label: "Tanggal", text: (r) => `${fmtDate(r.date)} ${r.time}`, render: (r) => `${fmtDate(r.date)} ${r.time}` },
+  { key: "type_label", label: "Jenis" },
+  { key: "description", label: "Keterangan" },
+  { key: "nasabah_name", label: "Nasabah" },
+  { key: "masuk", label: "Masuk", money: true, text: (r) => (r.direction === "in" ? r.amount : 0), render: (r) => (r.direction === "in" ? rp(r.amount) : "-") },
+  { key: "keluar", label: "Keluar", money: true, text: (r) => (r.direction === "out" ? r.amount : 0), render: (r) => (r.direction === "out" ? rp(r.amount) : "-") },
+  { key: "saldo", label: "Saldo", money: true, cls: "font-bold" },
+];
 
 export default function CashbondDetail() {
   const { id } = useParams();
   const nav = useNavigate();
-  const { isRoot } = useAuth();
+  const { isRoot, user } = useAuth();
   const [p, setP] = useState(null);
   const [ask, setAsk] = useState(false);
-  const load = useCallback(() => api.get(`/cashbond/periods/${id}`).then((r) => setP(r.data)), [id]);
+  const load = useCallback(() => api.get(`/cashbond/periods/${id}`).then((r) => setP(r.data)).catch((e) => toast.error(errMsg(e))), [id]);
   useEffect(() => {
     load();
   }, [load]);
@@ -22,7 +33,7 @@ export default function CashbondDetail() {
   const confirm = async () => {
     try {
       await api.post(`/cashbond/periods/${id}/confirm`);
-      toast.success("Laporan cashbond dikonfirmasi sesuai");
+      toast.success("Periode cashbond ditutup & diarsipkan, saldo kembali nol");
       setAsk(false);
       load();
     } catch (e) {
@@ -31,37 +42,27 @@ export default function CashbondDetail() {
   };
 
   if (!p) return <div className="text-slate-500">Memuat...</div>;
-  const columns = [
-    { key: "_no", label: "No" },
-    { key: "date", label: "Tanggal", text: (r) => `${fmtDate(r.date)} ${r.time}`, render: (r) => `${fmtDate(r.date)} ${r.time}` },
-    { key: "nasabah_name", label: "Nama Nasabah", cls: "font-semibold" },
-    { key: "kind", label: "Jenis", text: (r) => KIND_LABEL[r.kind], render: (r) => KIND_LABEL[r.kind] },
-    { key: "input_by", label: "Input oleh" },
-    { key: "amount", label: "Jumlah Dicairkan", money: true },
-    { key: "sisa", label: "Sisa Saldo", money: true, cls: "font-bold" },
-  ];
-  const footer = [
-    { label: "Modal Cashbond", cells: { sisa: p.modal }, money: true },
-    { label: "Total Dicairkan", cells: { amount: p.used }, money: true },
-    { label: "Sisa Saldo Terakhir", cells: { sisa: p.sisa }, money: true },
-  ];
+  const open = p.status === "open";
+  const canConfirm = open && (isRoot || p.petugas_id === user?.id);
+  const footer = [{ label: "Total", cells: { masuk: p.masuk, keluar: p.keluar, saldo: p.saldo }, money: true }];
   return (
     <div>
       <Button variant="ghost" onClick={() => nav("/cashbond-petugas")} className="mb-2" data-testid="cashbond-back-btn"><ArrowLeft className="h-4 w-4 mr-1" />Kembali</Button>
-      <PageHeader title={`Cashbond ${p.petugas_name} — Periode #${p.period_no}`} subtitle={`Mulai ${fmtDate(p.start_date)} · ${p.status === "open" ? "Berjalan" : `Dikonfirmasi oleh ${p.confirmed_by} pada ${fmtTs(p.confirmed_at)}`}`}
+      <PageHeader title={`Cashbond ${p.petugas_name} — Periode #${p.period_no}`} subtitle={`Mulai ${fmtDate(p.start_date)} · ${open ? "Berjalan" : `Dikonfirmasi & diarsipkan oleh ${p.confirmed_by} pada ${fmtTs(p.confirmed_at)}`}`}
         actions={<>
-          <ExportBar title={`Rincian Cashbond ${p.petugas_name} Periode ${p.period_no}`} columns={columns} rows={p.usage} footer={footer} testid="cashbond-detail-export" />
-          {isRoot && p.status === "open" && <Button className="bg-emerald-700 hover:bg-emerald-800" onClick={() => setAsk(true)} data-testid="cashbond-confirm-btn"><CheckCircle2 className="h-4 w-4 mr-1" />Konfirmasi Laporan Sesuai</Button>}
+          <ExportBar title={`Arsip Cashbond ${p.petugas_name} Periode ${p.period_no}`} columns={columns} rows={p.rows} footer={footer} testid="cashbond-detail-export" />
+          {canConfirm && <Button className="bg-emerald-700 hover:bg-emerald-800" onClick={() => setAsk(true)} data-testid="cashbond-confirm-btn"><CheckCircle2 className="h-4 w-4 mr-1" />Konfirmasi & Tutup Periode</Button>}
         </>} />
-      <div className="grid sm:grid-cols-3 gap-4 mb-5">
-        <Stat label="Modal Cashbond" value={rp(p.modal)} testid="cb-modal" />
-        <Stat label="Total Dicairkan" value={rp(p.used)} testid="cb-used" />
-        <Stat label="Sisa Saldo" value={rp(p.sisa)} testid="cb-sisa" />
+      <div className="grid sm:grid-cols-4 gap-4 mb-5">
+        <Stat label="Setoran Cashbond" value={rp(p.modal)} testid="cb-modal" />
+        <Stat label="Total Masuk" value={rp(p.masuk)} testid="cb-masuk" />
+        <Stat label="Total Keluar" value={rp(p.keluar)} testid="cb-keluar" />
+        <Stat label={open ? "Saldo Berjalan" : "Saldo Akhir"} value={rp(p.saldo)} testid="cb-saldo" />
       </div>
-      <Panel title="Rincian Penggunaan Cashbond" className="mb-5">
-        <DataTable testid="cashbond-usage-table" columns={columns} rows={p.usage} footer={footer} empty="Belum ada pencairan dari cashbond ini" />
+      <Panel title={open ? "Mutasi Periode Berjalan" : "Arsip Mutasi Periode"} className="mb-5">
+        <DataTable testid="cashbond-period-rows" columns={columns} rows={p.rows} footer={footer} empty="Belum ada mutasi pada periode ini" />
       </Panel>
-      <Panel title="Riwayat Setoran Modal">
+      <Panel title="Riwayat Setoran Cashbond">
         <DataTable testid="cashbond-setoran-table" rows={p.setoran || []} columns={[
           { key: "_no", label: "No" }, { key: "date", label: "Tanggal", render: (r) => `${fmtDate(r.date)} ${r.time}` },
           { key: "input_by", label: "Input oleh" }, { key: "note", label: "Catatan" }, { key: "amount", label: "Jumlah", money: true },
@@ -69,9 +70,9 @@ export default function CashbondDetail() {
       </Panel>
       <Dialog open={ask} onOpenChange={setAsk}>
         <DialogContent className="bg-white max-w-sm">
-          <DialogHeader><DialogTitle>Konfirmasi laporan cashbond?</DialogTitle></DialogHeader>
-          <p className="text-sm text-slate-600">Periode ini akan ditutup sebagai catatan. Saldo cashbond {p.petugas_name} tetap berjalan; setoran berikutnya membuka periode baru.</p>
-          <DialogFooter><Button className="bg-emerald-700 hover:bg-emerald-800" onClick={confirm} data-testid="cashbond-confirm-yes-btn">Ya, Sesuai</Button></DialogFooter>
+          <DialogHeader><DialogTitle>Konfirmasi & tutup periode?</DialogTitle></DialogHeader>
+          <p className="text-sm text-slate-600">Periode #{p.period_no} akan ditutup dan seluruh mutasinya diarsipkan (saldo akhir {rp(p.saldo)}). Saldo Cashbond & Saldo Kas {p.petugas_name} di dasbor kembali nol sampai setoran cashbond periode baru dimasukkan.</p>
+          <DialogFooter><Button className="bg-emerald-700 hover:bg-emerald-800" onClick={confirm} data-testid="cashbond-confirm-yes-btn">Ya, Tutup Periode</Button></DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

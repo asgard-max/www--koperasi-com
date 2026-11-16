@@ -15,7 +15,7 @@ const SaldoCards = ({ staff }) => (
       <div key={s.id} className="rounded-lg border border-emerald-200 bg-emerald-50/50 p-4" data-testid={`cashbond-saldo-card-${i}`}>
         <div className="text-xs font-semibold text-slate-600 uppercase">{s.name}</div>
         <div className={`font-mono text-xl font-bold mt-1 ${s.saldo < 0 ? "text-red-600" : "text-emerald-800"}`} data-testid={`cashbond-saldo-${i}`}>{rp(s.saldo)}</div>
-        <div className="text-[11px] text-slate-500 mt-1">Setoran {rp(s.modal)} · Masuk {rp(s.masuk)} · Keluar {rp(s.keluar)}</div>
+        <div className="text-[11px] text-slate-500 mt-1">Periode berjalan · Setoran {rp(s.modal)} · Masuk {rp(s.masuk)} · Keluar {rp(s.keluar)}</div>
       </div>
     ))}
   </div>
@@ -26,14 +26,17 @@ const periodCols = (nav) => [
   { key: "start_date", label: "Mulai", date: true },
   { key: "petugas_name", label: "Petugas", cls: "font-semibold" },
   { key: "period_no", label: "Periode", text: (r) => `#${r.period_no}`, render: (r) => `#${r.period_no}` },
-  { key: "modal", label: "Setoran Periode", money: true },
-  { key: "used", label: "Cair Cashbond Nasabah", money: true },
-  { key: "status", label: "Status", text: (r) => (r.status === "open" ? "Berjalan" : "Dikonfirmasi"), render: (r) => <span className={`text-xs font-semibold ${r.status === "open" ? "text-amber-700" : "text-emerald-700"}`}>{r.status === "open" ? "Berjalan" : `Dikonfirmasi ${fmtDate(r.confirmed_at)}`}</span> },
+  { key: "end_date", label: "Ditutup", text: (r) => (r.end_date ? fmtDate(r.end_date) : "-"), render: (r) => (r.end_date ? fmtDate(r.end_date) : "-") },
+  { key: "modal", label: "Setoran", money: true },
+  { key: "masuk", label: "Total Masuk", money: true },
+  { key: "keluar", label: "Total Keluar", money: true },
+  { key: "saldo", label: "Saldo Akhir", money: true, cls: "font-bold" },
+  { key: "status", label: "Status", text: (r) => (r.status === "open" ? "Berjalan" : "Diarsipkan"), render: (r) => <span className={`text-xs font-semibold ${r.status === "open" ? "text-amber-700" : "text-emerald-700"}`}>{r.status === "open" ? "Berjalan" : "Dikonfirmasi & diarsipkan"}</span> },
   { key: "aksi", label: "", noExport: true, render: (r, i) => <Button size="sm" variant="outline" onClick={() => nav(`/cashbond-petugas/${r.id}`)} data-testid={`cashbond-detail-btn-${i}`}>Rincian</Button> },
 ];
 
 export default function CashbondPetugas() {
-  const { isRoot } = useAuth();
+  const { isRoot, user } = useAuth();
   const nav = useNavigate();
   const [rows, setRows] = useState([]);
   const [staff, setStaff] = useState([]);
@@ -57,9 +60,9 @@ export default function CashbondPetugas() {
   }, []);
 
   const add = async () => {
-    if (!f.petugas_id || !f.amount) return toast.error("Pilih petugas dan isi jumlah");
+    if ((isRoot && !f.petugas_id) || !f.amount) return toast.error("Pilih petugas dan isi jumlah");
     try {
-      await api.post("/cashbond/setoran", f);
+      await api.post("/cashbond/setoran", { ...f, petugas_id: isRoot ? f.petugas_id : user?.id });
       toast.success("Setoran cashbond ditambahkan, saldo bertambah");
       setF({ petugas_id: "", amount: 0, note: "", date: todayStr() });
       load();
@@ -71,12 +74,12 @@ export default function CashbondPetugas() {
 
   return (
     <div>
-      <PageHeader title="Cashbond" subtitle="Rekening induk petugas: setoran cashbond, pencairan, angsuran, pelunasan, top up, biaya adm, denda, tabungan dan biaya operasional otomatis memperbarui saldo secara real-time." />
+      <PageHeader title="Cashbond" subtitle="Modal berjalan petugas per periode: setoran cashbond, pencairan, angsuran, pelunasan, top up, biaya adm, denda, tabungan dan biaya operasional memperbarui saldo real-time. Konfirmasi periode menutup & mengarsipkan data, saldo kembali nol sampai setoran periode baru." />
       <SaldoCards staff={staff} />
-      {isRoot && (
+      {(
         <Panel title="Tambah Setoran Cashbond" className="mb-5">
           <div className="grid sm:grid-cols-5 gap-3 items-end">
-            <Field label="Petugas"><NSelect value={f.petugas_id} onChange={(v) => setF({ ...f, petugas_id: v })} testid="cashbond-petugas-select"><option value="">— Pilih —</option>{users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</NSelect></Field>
+            {isRoot ? <Field label="Petugas"><NSelect value={f.petugas_id} onChange={(v) => setF({ ...f, petugas_id: v })} testid="cashbond-petugas-select"><option value="">— Pilih —</option>{users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</NSelect></Field> : <Field label="Petugas"><Input value={user?.name || ""} disabled data-testid="cashbond-petugas-self" /></Field>}
             <Field label="Jumlah"><MoneyInput value={f.amount} onChange={(v) => setF({ ...f, amount: v })} testid="cashbond-amount-input" /></Field>
             <Field label="Tanggal"><Input type="date" max={todayStr()} value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} data-testid="cashbond-date-input" /></Field>
             <Field label="Catatan"><Input value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} data-testid="cashbond-note-input" /></Field>
@@ -93,7 +96,7 @@ export default function CashbondPetugas() {
       </Panel>
       <Panel title="Periode Cashbond" actions={<ExportBar title="Periode Cashbond" columns={cols} rows={rows} testid="cashbond-export" />}>
         <DataTable testid="cashbond-periods-table" columns={cols} rows={rows} />
-        <p className="text-xs text-slate-500 mt-2">Konfirmasi periode hanya menutup catatan periode; saldo cashbond tetap berjalan.</p>
+        <p className="text-xs text-slate-500 mt-2">Konfirmasi periode menutup periode, mengarsipkan seluruh mutasinya, dan mengosongkan Saldo Cashbond & Saldo Kas di dasbor. Saldo terisi lagi saat setoran cashbond periode baru dimasukkan.</p>
       </Panel>
     </div>
   );

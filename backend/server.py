@@ -29,7 +29,7 @@ TZ = ZoneInfo("Asia/Jakarta")
 MAIN = "main"
 MAX_USERS = 20
 MAX_RANGE_DAYS = 123
-MENUS = ["dasbor", "nasabah", "pinjaman", "pembayaran", "buku_cicilan", "cashbond_petugas", "cashbond_nasabah", "tabungan", "adm",
+MENUS = ["dasbor", "nasabah", "pinjaman", "pembayaran", "buku_cicilan", "cashbond_petugas", "tabungan", "adm",
          "storting", "laporan_petugas", "laporan_keuangan", "user", "salinan", "owner", "operasional", "pengaturan"]
 DATA_COLS = ["nasabah", "loans", "payments", "ledger", "savings_tx", "staff_modal", "cashbond_periods", "cashbond_usage", "files", "storting_manual", "operasional"]
 TYPE_LABEL = {
@@ -688,9 +688,9 @@ async def create_loan_core(u, body: LoanIn, nas, kind, prev=None):
 
 
 @api.post("/loans")
-async def create_loan(body: LoanIn, u=Depends(need("pinjaman", "cashbond_nasabah"))):
+async def create_loan(body: LoanIn, u=Depends(need("pinjaman"))):
     await check_op(u)
-    if body.kind not in ("pinjaman", "cashbond"):
+    if body.kind != "pinjaman":
         raise HTTPException(400, "Jenis tidak valid")
     if body.nasabah_id:
         nas = await one("nasabah", {"id": body.nasabah_id, "ws": u["ws"], **scope_q(u)})
@@ -720,7 +720,7 @@ async def topup(lid: str, body: LoanIn, u=Depends(need("pinjaman"))):
 
 
 @api.get("/loans")
-async def list_loans(kind: Optional[str] = None, status: Optional[str] = None, u=Depends(need("pinjaman", "cashbond_nasabah", "pembayaran"))):
+async def list_loans(kind: Optional[str] = None, status: Optional[str] = None, u=Depends(need("pinjaman", "pembayaran"))):
     q = {"ws": u["ws"], **scope_q(u)}
     if kind:
         q["kind"] = {"$in": kind.split(",")}
@@ -1350,9 +1350,12 @@ async def del_ops(oid: str, u=Depends(need("operasional"))):
     return {"ok": True}
 
 
+CUR = {"direction": {"$in": ["in", "out"]}, "type": {"$ne": "modal"}, "archived": {"$ne": True}}
+
+
 async def staff_balances(ws, only=None):
     users = await find("users", {"ws": ws, **({"id": only} if only else {})}, [("created_at", 1)], {"password_hash": 0, "menus": 0})
-    led = await find("ledger", {"ws": ws, "direction": {"$in": ["in", "out"]}, "type": {"$ne": "modal"}}, proj={"petugas_id": 1, "direction": 1, "amount": 1, "type": 1})
+    led = await find("ledger", {"ws": ws, **CUR}, proj={"petugas_id": 1, "direction": 1, "amount": 1, "type": 1})
     modal = await find("staff_modal", {"ws": ws})
     nas = await find("nasabah", {"ws": ws}, proj={"petugas_id": 1, "wilayah": 1})
     for us in users:
@@ -1374,20 +1377,24 @@ async def get_staff_balances(u=Depends(current_user)):
 
 
 # ---------- cashbond petugas ----------
-async def period_detail(ws, p):
-    usage = await find("cashbond_usage", {"ws": ws, "period_id": p["id"]}, [("ts", 1)])
-    run = p["modal"]
-    for r in usage:
-        run -= r["amount"]
-        r["sisa"] = run
-    p["usage"] = usage
-    p["used"] = p["modal"] - run
-    p["sisa"] = run
+async def period_detail(ws, p, rows=True):
+    q = {"ws": ws, "petugas_id": p["petugas_id"], **CUR} if p["status"] == "open" else \
+        {"ws": ws, "archive_period_id": p["id"], "direction": {"$in": ["in", "out"]}}
+    led = await find("ledger", q, [("ts", 1)])
+    run = 0
+    for r in led:
+        run += r["amount"] if r["direction"] == "in" else -r["amount"]
+        r["saldo"] = run
+    p["masuk"] = sum(x["amount"] for x in led if x["direction"] == "in")
+    p["keluar"] = sum(x["amount"] for x in led if x["direction"] == "out")
+    p["saldo"] = p["masuk"] - p["keluar"]
+    p["used"], p["sisa"] = p["keluar"], p["saldo"]
+    p["rows"] = led if rows else []
     return p
 
 
 @api.get("/cashbond/periods")
-async def cb_periods(petugas_id: Optional[str] = None, u=Depends(need("cashbond_petugas", "cashbond_nasabah", "pinjaman"))):
+async def cb_periods(petugas_id: Optional[str] = None, u=Depends(need("cashbond_petugas", "pinjaman"))):
     q = {"ws": u["ws"]}
     if not is_root(u):
         q["petugas_id"] = u["id"]
@@ -1395,24 +1402,23 @@ async def cb_periods(petugas_id: Optional[str] = None, u=Depends(need("cashbond_
         q["petugas_id"] = petugas_id
     out = []
     for p in await find("cashbond_periods", q, [("created_at", 1)]):
-        out.append(await period_detail(u["ws"], p))
+        out.append(await period_detail(u["ws"], p, False))
     return out
 
 
 @api.get("/cashbond/periods/{pid}")
 async def cb_period(pid: str, u=Depends(need("cashbond_petugas"))):
     p = await one("cashbond_periods", {"id": pid, "ws": u["ws"]})
-    if not p:
+    if not p or (not is_root(u) and p["petugas_id"] != u["id"]):
         raise HTTPException(404, "Periode tidak ditemukan")
     return await period_detail(u["ws"], p)
 
 
 @api.post("/cashbond/setoran")
 async def cb_setoran(body: CashbondIn, u=Depends(need("cashbond_petugas"))):
-    root_only(u)
     if body.amount <= 0:
         raise HTTPException(400, "Jumlah harus lebih dari 0")
-    p = await resolve_petugas(u, body.petugas_id)
+    p = await resolve_petugas(u, body.petugas_id if is_root(u) else u["id"])
     t = tx_time(body.date)
     per = await open_period(u["ws"], p["id"])
     entry = {"amount": round(body.amount), "note": body.note, "date": t.date().isoformat(), "time": t.strftime("%H:%M:%S"),
@@ -1440,19 +1446,22 @@ async def cb_mutasi(start: str, end: str, petugas_id: Optional[str] = None, wila
 
 @api.post("/cashbond/periods/{pid}/confirm")
 async def cb_confirm(pid: str, u=Depends(need("cashbond_petugas"))):
-    root_only(u)
     p = await one("cashbond_periods", {"id": pid, "ws": u["ws"]})
-    if not p or p["status"] != "open":
+    if not p or (not is_root(u) and p["petugas_id"] != u["id"]):
+        raise HTTPException(404, "Periode tidak ditemukan")
+    if p["status"] != "open":
         raise HTTPException(400, "Periode sudah dikonfirmasi")
-    p = await period_detail(u["ws"], p)
+    p = await period_detail(u["ws"], p, False)
     t = now()
-    await db.cashbond_periods.update_one({"id": pid}, {"$set": {"status": "confirmed", "confirmed_at": t.isoformat(),
-                                                                "confirmed_by": u["name"], "final_used": p["used"], "final_sisa": p["sisa"]}})
+    await db.ledger.update_many({"ws": u["ws"], "petugas_id": p["petugas_id"], **CUR},
+                                {"$set": {"archived": True, "archive_period_id": pid}})
+    await db.cashbond_periods.update_one({"id": pid}, {"$set": {"status": "confirmed", "confirmed_at": t.isoformat(), "end_date": t.date().isoformat(),
+                                                                "confirmed_by": u["name"], "final_masuk": p["masuk"], "final_keluar": p["keluar"],
+                                                                "final_saldo": p["saldo"]}})
     pet = await one("users", {"id": p["petugas_id"], "ws": u["ws"]}) or {"id": p["petugas_id"], "name": p["petugas_name"]}
-    saldo = (await staff_balances(u["ws"], p["petugas_id"]) or [{"saldo": 0}])[0]["saldo"]
-    await post_ledger(u, "cashbond_konfirmasi", "info", p["used"],
-                      f"Konfirmasi laporan cashbond periode #{p['period_no']} — saldo cashbond berjalan Rp {saldo:,.0f}".replace(",", "."),
-                      None, pid, petugas=pet)
+    await post_ledger(u, "cashbond_konfirmasi", "info", p["saldo"],
+                      f"Konfirmasi cashbond periode #{p['period_no']} — periode ditutup & diarsipkan, saldo akhir Rp {p['saldo']:,.0f}".replace(",", "."),
+                      None, pid, petugas=pet, extra={"archived": True, "archive_period_id": pid})
     return {"ok": True}
 
 
@@ -1529,8 +1538,8 @@ async def wilayah_list(u=Depends(current_user)):
 
 async def wilayah_breakdown(u):
     ws = u["ws"]
-    led = await find("ledger", {"ws": ws, "direction": {"$in": ["in", "out"]}, "type": {"$ne": "modal"}, **ledger_scope(u)},
-                     proj={"petugas_id": 1, "petugas_name": 1, "wilayah": 1, "direction": 1, "amount": 1})
+    led = await find("ledger", {"ws": ws, **CUR, **ledger_scope(u)},
+                     proj={"petugas_id": 1, "petugas_name": 1, "wilayah": 1, "direction": 1, "amount": 1, "type": 1})
     rows = {}
 
     def key(pid, pname, w):
@@ -1539,7 +1548,10 @@ async def wilayah_breakdown(u):
             rows[k] = {"id": f"{pid}-{w}", "petugas_id": pid, "petugas_name": pname, "wilayah": w or "-", "modal": 0, "masuk": 0, "keluar": 0}
         return rows[k]
     for x in led:
-        key(x["petugas_id"], x["petugas_name"], x.get("wilayah"))["masuk" if x["direction"] == "in" else "keluar"] += x["amount"]
+        r = key(x["petugas_id"], x["petugas_name"], x.get("wilayah"))
+        r["masuk" if x["direction"] == "in" else "keluar"] += x["amount"]
+        if x["type"] == "cashbond_petugas":
+            r["modal"] += x["amount"]
     out = sorted(rows.values(), key=lambda r: (r["petugas_name"], r["wilayah"]))
     for r in out:
         r["saldo"] = r["masuk"] - r["keluar"]
@@ -1681,24 +1693,19 @@ async def dashboard(u=Depends(need("dasbor"))):
     led = await find("ledger", {"ws": ws, "type": {"$ne": "modal"}, **ledger_scope(u)}, proj={"type": 1, "direction": 1, "amount": 1, "bunga_part": 1})
     s = lambda t: sum(x["amount"] for x in led if x["type"] == t)
     modal = 0
-    kas = sum(x["amount"] if x["direction"] == "in" else -x["amount"] if x["direction"] == "out" else 0 for x in led)
+    cur = await find("ledger", {"ws": ws, **CUR, **ledger_scope(u)}, proj={"type": 1, "direction": 1, "amount": 1})
+    kas = sum(x["amount"] if x["direction"] == "in" else -x["amount"] for x in cur)
     loans = await find("loans", {"ws": ws, **scope_q(u)}, proj={"kind": 1, "status": 1, "sisa": 1, "pokok": 1, "cair": 1})
     act = [x for x in loans if x["status"] == "aktif"]
     nas = await find("nasabah", {"ws": ws, **scope_q(u)}, proj={"savings": 1})
-    pq = {"ws": ws, **({} if root else {"petugas_id": u["id"]})}
-    periods = [await period_detail(ws, p) for p in await find("cashbond_periods", {**pq, "status": "open"})]
     bunga = sum(x.get("bunga_part", 0) for x in led if x["type"] in ("angsuran", "pelunasan_cepat", "pelunasan_topup"))
     adm, denda = s("adm"), s("denda")
-    masuk = sum(x["amount"] for x in led if x["direction"] == "in" and x["type"] != "modal")
-    keluar = sum(x["amount"] for x in led if x["direction"] == "out")
+    masuk = sum(x["amount"] for x in cur if x["direction"] == "in")
+    keluar = sum(x["amount"] for x in cur if x["direction"] == "out")
     return {"modal_awal": modal, "saldo_kas": kas, "sisa_piutang": sum(x["sisa"] for x in act), "biaya_adm": adm,
             "tabungan": sum(n.get("savings", 0) for n in nas), "tabungan_setor": s("tabungan_setor"),
             "tabungan_tarik": s("penarikan_tabungan"),
-            "cashbond_nasabah": sum(x["pokok"] for x in loans if x["kind"] == "cashbond"),
-            "cashbond_nasabah_sisa": sum(x["sisa"] for x in act if x["kind"] == "cashbond"),
-            "cashbond_petugas_modal": s("cashbond_petugas"), "cashbond_saldo": kas,
-            "cashbond_petugas_sisa": sum(p["sisa"] for p in periods),
-            "cashbond_petugas_used": sum(p["used"] for p in periods),
+            "cashbond_petugas_modal": sum(x["amount"] for x in cur if x["type"] == "cashbond_petugas"), "cashbond_saldo": kas,
             "bunga": bunga if root else 0, "denda": denda if root else 0, "profit": adm + bunga + denda if root else 0,
             "can_profit": root, "arus_masuk": masuk, "arus_keluar": keluar,
             "pinjaman_aktif": len(act), "total_nasabah": len(nas), "scope": "all" if root else "own",

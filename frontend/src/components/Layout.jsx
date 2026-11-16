@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import {
-  LayoutDashboard, Users, FilePlus2, Wallet, Briefcase, HandCoins, PiggyBank, Receipt, Landmark, BarChart3,
+  LayoutDashboard, Users, FilePlus2, Wallet, Briefcase, PiggyBank, Receipt, Landmark, BarChart3,
   ClipboardList, BookOpen, BookMarked, UserCog, ReceiptText, Copy, Crown, Settings, LogOut, Menu, X,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
@@ -9,7 +9,7 @@ import { MENU_LIST, ROLE_LABEL } from "../lib/api";
 
 const ICONS = {
   dasbor: LayoutDashboard, nasabah: Users, pinjaman: FilePlus2, pembayaran: Wallet, buku_cicilan: BookMarked, cashbond_petugas: Briefcase,
-  cashbond_nasabah: HandCoins, tabungan: PiggyBank, adm: Receipt, modal_staff: Landmark, storting: BarChart3,
+  tabungan: PiggyBank, adm: Receipt, modal_staff: Landmark, storting: BarChart3,
   laporan_petugas: ClipboardList, laporan_keuangan: BookOpen, user: UserCog, salinan: Copy, owner: Crown, operasional: ReceiptText, pengaturan: Settings,
 };
 

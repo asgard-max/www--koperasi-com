@@ -1,17 +1,16 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Landmark, Wallet, TrendingDown, Receipt, PiggyBank, HandCoins, Briefcase, TrendingUp } from "lucide-react";
+import { Landmark, Wallet, TrendingDown, Receipt, PiggyBank, Briefcase, TrendingUp } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../components/ui/dialog";
 import { Button } from "../components/ui/button";
 import { PageHeader, Stat, DataTable, Panel } from "../components/common";
 import { api, rp, fmtDate, monthStartStr, todayStr, ROLE_LABEL } from "../lib/api";
 
 const CARDS = [
-  { k: "kas", label: "Saldo Kas", icon: Wallet, val: (d) => d.saldo_kas, sub: (d) => `Masuk ${rp(d.arus_masuk)} · Keluar ${rp(d.arus_keluar)}`, types: "", to: "/laporan-keuangan" },
+  { k: "kas", label: "Saldo Kas", icon: Wallet, val: (d) => d.saldo_kas, sub: (d) => `Periode berjalan · Masuk ${rp(d.arus_masuk)} · Keluar ${rp(d.arus_keluar)}`, types: "", to: "/laporan-keuangan" },
   { k: "piutang", label: "Sisa Piutang", icon: TrendingDown, val: (d) => d.sisa_piutang, sub: (d) => `${d.pinjaman_aktif} pinjaman aktif`, types: "pencairan,pencairan_topup,pencairan_cashbond,angsuran,pelunasan_cepat,pelunasan_topup", to: "/pinjaman" },
   { k: "adm", label: "Biaya Adm", icon: Receipt, val: (d) => d.biaya_adm, sub: () => "Total biaya administrasi", types: "adm", to: "/adm" },
   { k: "tab", label: "Tabungan", icon: PiggyBank, val: (d) => d.tabungan, sub: (d) => `Ditarik ${rp(d.tabungan_tarik)}`, types: "tabungan_setor,penarikan_tabungan", to: "/tabungan" },
-  { k: "cbn", label: "Cashbond Nasabah", icon: HandCoins, val: (d) => d.cashbond_nasabah, sub: (d) => `Sisa tagihan ${rp(d.cashbond_nasabah_sisa)}`, types: "pencairan_cashbond", to: "/cashbond-nasabah" },
   { k: "cbp", label: "Saldo Cashbond", icon: Briefcase, val: (d) => d.cashbond_saldo, sub: (d) => `Setoran ${rp(d.cashbond_petugas_modal)} · Masuk ${rp(d.arus_masuk)} · Keluar ${rp(d.arus_keluar)}`, types: "", to: "/cashbond-petugas" },
   { k: "profit", label: "Profit Arus Kas", icon: TrendingUp, val: (d) => d.profit, sub: (d) => `Adm ${rp(d.biaya_adm)} · Bunga ${rp(d.bunga)} · Denda ${rp(d.denda)}`, types: "adm,angsuran,pelunasan_cepat,pelunasan_topup,denda", to: "/laporan-keuangan" },
 ];

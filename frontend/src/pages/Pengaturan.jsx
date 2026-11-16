@@ -103,7 +103,7 @@ export default function Pengaturan() {
         </div>
       </Panel>
       <Panel title="Nilai Standar Biaya Pinjaman">
-        <p className="text-sm text-slate-500 mb-4">Terisi otomatis di form Pinjaman Baru dan Cashbond Nasabah, dihitung dari pokok pinjaman. Petugas tetap bisa mengubahnya di setiap pengajuan.</p>
+        <p className="text-sm text-slate-500 mb-4">Terisi otomatis di form Pinjaman Baru dan Top Up, dihitung dari pokok pinjaman. Petugas tetap bisa mengubahnya di setiap pengajuan.</p>
         <div className="grid sm:grid-cols-2 gap-5">
           {[["adm", "Biaya Administrasi"], ["tab", "Potongan Tabungan"]].map(([k, label]) => (
             <FeeInput key={k} label={`${label} Standar`} mode={f[`def_${k}_mode`] || "persen"} value={f[`def_${k}_value`] || 0} disabled={dis} testid={`settings-def-${k}`}

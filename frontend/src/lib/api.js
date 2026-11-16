@@ -69,7 +69,6 @@ export const MENU_LIST = [
   { key: "pembayaran", label: "Pembayaran", path: "/pembayaran" },
   { key: "buku_cicilan", label: "Buku Cicilan", path: "/buku-cicilan" },
   { key: "cashbond_petugas", label: "Cashbond", path: "/cashbond-petugas" },
-  { key: "cashbond_nasabah", label: "Cashbond Nasabah", path: "/cashbond-nasabah" },
   { key: "tabungan", label: "Tabungan Nasabah", path: "/tabungan" },
   { key: "adm", label: "ADM", path: "/adm" },
   { key: "storting", label: "Storting", path: "/storting" },
