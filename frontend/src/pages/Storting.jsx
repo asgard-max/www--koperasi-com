@@ -16,12 +16,12 @@ const GROUPS = [
   ["Jumlah Target", [["tg_m", "M"], ["tg_k", "K"], ["tg_j", "Jumlah"]]],
   ["Dropan", [["drop_h", "Harian"], ["drop_j", "Jumlah"]]],
   ["Administrasi", [["adm_h", "Harian"], ["adm_j", "Jumlah"]]],
-  ["Tabungan", [["tab_k", "Keluar"], ["tab_j", "Jumlah"]]],
+  ["Tabungan", [["tab_m", "Masuk"], ["tab_k", "Keluar"], ["tab_j", "Jumlah"]]],
   ["Storting", [["st_h", "Harian"], ["st_j", "Jumlah"]]],
 ];
 const SINGLE = [["kasbon", "Kasbon"], ["tunai", "Tunai"], ["tf", "TF"]];
 const COUNT = new Set(["ang_m", "ang_k", "ang_j"]);
-const SUM_KEYS = ["ang_m", "ang_k", "tg_m", "tg_k", "drop_h", "adm_h", "tab_k", "st_h", "kasbon", "tunai", "tf"];
+const SUM_KEYS = ["ang_m", "ang_k", "tg_m", "tg_k", "drop_h", "adm_h", "tab_m", "tab_k", "st_h", "kasbon", "tunai", "tf"];
 const LAST_KEYS = ["ang_j", "tg_j", "drop_j", "adm_j", "tab_j", "st_j"];
 const exportCols = [{ key: "day", label: "Tgl" }, ...GROUPS.flatMap(([g, cs]) => cs.map(([k, l]) => ({ key: k, label: `${g} ${l}`, money: !COUNT.has(k) }))), ...SINGLE.map(([k, l]) => ({ key: k, label: l, money: true }))];
 
@@ -156,7 +156,7 @@ export default function Storting() {
         <Panel className="md:p-6">
           <BookHead d={d} logo={settings?.logo} nama={settings?.nama_koperasi} />
           <BookTable d={d} onManual={setManual} />
-          <p className="text-xs text-slate-500 mt-2">{d.editable ? "Administrasi = 10% dari Dropan harian. Storting = angsuran + pelunasan + pelunasan via top up. Tunai = Kasbon + Storting + Administrasi − Dropan − Tabungan Keluar. Klik sel TF untuk mengisi transfer." : "Administrasi = 10% dari Dropan harian. Storting = angsuran + pelunasan + pelunasan via top up. Tunai = Kasbon + Storting + Administrasi − Dropan − Tabungan Keluar. Pilih satu petugas untuk mengisi TF."}</p>
+          <p className="text-xs text-slate-500 mt-2">{d.editable ? "Administrasi = 10% dari Dropan harian. Storting = angsuran + pelunasan + pelunasan via top up. Tunai = Kasbon + Storting + Administrasi + Tabungan Masuk − Dropan − Tabungan Keluar. Klik sel TF untuk mengisi transfer." : "Administrasi = 10% dari Dropan harian. Storting = angsuran + pelunasan + pelunasan via top up. Tunai = Kasbon + Storting + Administrasi + Tabungan Masuk − Dropan − Tabungan Keluar. Pilih satu petugas untuk mengisi TF."}</p>
         </Panel>
       )}
       <ManualDialog row={manual} onClose={() => setManual(null)} onSave={save} />

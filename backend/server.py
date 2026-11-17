@@ -1638,6 +1638,7 @@ async def report_storting(month: Optional[str] = None, petugas_id: Optional[str]
     loans = await find("loans", {"ws": ws, **pq, **wq})
     pays = await find("payments", {"ws": ws, "loan_id": {"$in": [x["id"] for x in loans]}, "date": rng}, proj={"amount": 1, "date": 1})
     tarik = await find("ledger", {"ws": ws, **pq, **wq, "type": "penarikan_tabungan", "date": rng}, proj={"amount": 1, "date": 1})
+    setor = await find("ledger", {"ws": ws, **pq, **wq, "type": "tabungan_setor", "date": rng}, proj={"amount": 1, "date": 1})
     kas = await find("ledger", {"ws": ws, **pq, "type": "cashbond_petugas", "date": rng}, proj={"amount": 1, "date": 1})
     man = await find("storting_manual", {"ws": ws, **pq, "date": rng})
     paid_upto = await find("payments", {"ws": ws, "loan_id": {"$in": [x["id"] for x in loans]}, "date": {"$lte": e}}, proj={"loan_id": 1, "amount": 1})
@@ -1658,7 +1659,7 @@ async def report_storting(month: Optional[str] = None, petugas_id: Optional[str]
     def by(arr, k):
         return sum(x["amount"] for x in arr if x["date"] == k)
 
-    rows, acc = [], {"drop": 0, "adm": 0, "tab": 0, "st": 0}
+    rows, acc = [], {"drop": 0, "adm": 0, "tab": 0, "tabm": 0, "st": 0}
     d = first
     while d <= last:
         k = d.isoformat()
@@ -1667,7 +1668,7 @@ async def report_storting(month: Optional[str] = None, petugas_id: Optional[str]
         act = [ln for ln in loans if ln["date"][:10] <= k and not (lun(ln) and lun(ln) <= k)]
         mrow = [m for m in man if m["date"] == k]
         drop = sum(ln["pokok"] for ln in new)
-        h = {"drop": drop, "adm": round(drop * 0.10), "tab": by(tarik, k),
+        h = {"drop": drop, "adm": round(drop * 0.10), "tab": by(tarik, k), "tabm": by(setor, k),
              "st": by(pays, k) + sum(ln.get("sisa_lama", 0) for ln in new if ln["kind"] == "topup")}
         kb = by(kas, k)
         for x in acc:
@@ -1676,8 +1677,8 @@ async def report_storting(month: Optional[str] = None, petugas_id: Optional[str]
                      "ang_m": sum(1 for ln in new if ln["kind"] != "topup"), "ang_k": sum(1 for ln in done if ln.get("lunas_via") != "topup"),
                      "ang_j": len(act), "tg_m": sum(ln["angsuran"] for ln in new), "tg_k": sum(ln["angsuran"] for ln in done),
                      "tg_j": sum(ln["angsuran"] for ln in act), "drop_h": h["drop"], "drop_j": acc["drop"], "adm_h": h["adm"],
-                     "adm_j": acc["adm"], "tab_k": h["tab"], "tab_j": acc["tab"], "st_h": h["st"], "st_j": acc["st"],
-                     "kasbon": kb, "tunai": kb + h["st"] + h["adm"] - h["drop"] - h["tab"], "tf": sum(m["tf"] for m in mrow)})
+                     "adm_j": acc["adm"], "tab_m": h["tabm"], "tab_k": h["tab"], "tab_j": acc["tab"], "st_h": h["st"], "st_j": acc["st"],
+                     "kasbon": kb, "tunai": kb + h["st"] + h["adm"] + h["tabm"] - h["drop"] - h["tab"], "tf": sum(m["tf"] for m in mrow)})
         d += timedelta(days=1)
     return {"month": month, "nama": nama, "wilayah": wilayah or "", "saldo": round(saldo), "editable": bool(petugas_id), "rows": rows}
 

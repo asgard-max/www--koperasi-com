@@ -141,6 +141,10 @@ Admin Utama (all access, all petugas), Admin / Petugas (menus assigned, see own/
 - Cashbond Nasabah menu/page/dashboard card removed; kind=cashbond loans rejected
 - Tested iteration_18: backend 10/10, frontend 100%; archive guard added after
 
+## Iteration 25 (2026-11-17)
+- Storting: Tabungan group gets "Masuk" column (tab_m = daily tabungan_setor ledger: setoran + potongan pinjaman); Tunai = Kasbon + Storting + Adm + Tabungan Masuk − Dropan − Tabungan Keluar
+- Self-tested: curl + screenshot
+
 ## Backlog
 - P1: Cashbond-funded disbursement accounting option (currently reduces kas at disbursement; setoran is info-only)
 - P1: Dashboard card dialog date filter (currently current month)
