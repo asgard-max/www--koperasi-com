@@ -766,14 +766,92 @@ class LoanInfoIn(BaseModel):
     wilayah: str = ""
     color: str = ""
     note: str = ""
+    pokok: float
+    bunga_pct: float = 0
+    tenor: int = 1
+    frequency: str = "harian"
+    adm_mode: str = "persen"
+    adm_value: float = 0
+    tab_mode: str = "persen"
+    tab_value: float = 0
+    denda_per_hari: float = 0
+    start_date: Optional[str] = None
 
 
-@api.put("/loans/{lid}/info")
-async def edit_loan_info(lid: str, body: LoanInfoIn, u=Depends(need("pinjaman"))):
+async def apply_loan_numbers(u, ln, body):
+    ws = u["ws"]
+    if body.pokok <= 0 or body.tenor < 1:
+        raise HTTPException(400, "Jumlah pinjaman dan tenor harus diisi")
+    if body.frequency not in ("harian", "bulanan", *WEEKS):
+        raise HTTPException(400, "Jenis angsuran tidak valid")
+    if body.adm_mode not in ("persen", "nominal") or body.tab_mode not in ("persen", "nominal"):
+        raise HTTPException(400, "Mode biaya tidak valid")
+    P, sisa_lama = round(body.pokok), ln.get("sisa_lama", 0)
+    if P <= sisa_lama:
+        raise HTTPException(400, "Pinjaman top up harus lebih besar dari sisa utang lama")
+    total_bunga = round(P * body.bunga_pct / 100)
+    total = P + total_bunga
+    base = P - sisa_lama
+    adm, tab = calc_amt(body.adm_mode, body.adm_value, P), calc_amt(body.tab_mode, body.tab_value, P)
+    cair = base - adm - tab
+    if cair < 0:
+        raise HTTPException(400, "Biaya administrasi dan tabungan melebihi dana yang dicairkan")
+    if total < ln["paid_total"]:
+        raise HTTPException(400, "Total utang baru lebih kecil dari angsuran yang sudah dibayar")
+    pays = await find("payments", {"ws": ws, "loan_id": ln["id"]}, [("ts", 1)])
+    await guard_archived(ws, [ln["id"]] + [p["id"] for p in pays])
+    sd = body.start_date or ln["date"]
+    t = tx_time(sd) if sd != ln["date"] else datetime.fromisoformat(ln["ts"])
+    TXT.set(t)
+    if pays and t.date().isoformat() > pays[0]["date"]:
+        raise HTTPException(400, "Tanggal pinjaman tidak boleh setelah tanggal pembayaran pertama")
+    nas = await one("nasabah", {"id": ln["nasabah_id"], "ws": ws})
+    old_tx = await find("savings_tx", {"ws": ws, "ref": ln["id"]})
+    await db.savings_tx.delete_many({"ws": ws, "ref": ln["id"]})
+    new_tx = {"id": nid(), "ws": ws, "nasabah_id": nas["id"], "nasabah_name": nas["name"], "type": "setor", "amount": tab,
+              "balance": 0, "ref": ln["id"], "note": "Potongan tabungan pencairan", "date": t.date().isoformat(),
+              "time": t.strftime("%H:%M:%S"), "ts": t.isoformat(), "petugas_name": u["name"]}
+    if tab:
+        await db.savings_tx.insert_one(dict(new_tx))
+    if await recompute_savings(ws, nas["id"]) is None:
+        await db.savings_tx.delete_many({"ws": ws, "ref": ln["id"]})
+        if old_tx:
+            await db.savings_tx.insert_many([dict(x) for x in old_tx])
+        await recompute_savings(ws, nas["id"])
+        raise HTTPException(400, "Perubahan potongan tabungan membuat saldo tabungan nasabah minus")
+    upd = {"pokok": P, "bunga_pct": body.bunga_pct, "total_bunga": total_bunga, "total_utang": total, "tenor": body.tenor,
+           "frequency": body.frequency, "angsuran": math.ceil(total / body.tenor), "adm_mode": body.adm_mode,
+           "adm_value": body.adm_value, "adm": adm, "tab_mode": body.tab_mode, "tab_value": body.tab_value, "tabungan": tab,
+           "base": base, "cair": cair, "denda_per_hari": round(body.denda_per_hari), "start_date": t.date().isoformat(),
+           "date": t.date().isoformat(), "time": t.strftime("%H:%M:%S"), "ts": t.isoformat()}
+    await db.loans.update_one({"id": ln["id"], "ws": ws}, {"$set": upd})
+    ln.update(upd)
+    label = {"pinjaman": "pencairan", "topup": "pencairan_topup", "cashbond": "pencairan_cashbond"}[ln["kind"]]
+    await db.ledger.delete_many({"ws": ws, "ref": ln["id"], "type": {"$in": [label, "adm", "tabungan_setor"]}})
+    pet = owner_of(nas)
+    await post_ledger(u, label, "out", P, f"{TYPE_LABEL[label]} {body.tenor}x {body.frequency} (diedit)", nas, ln["id"],
+                      petugas=pet, extra={"loan_id": ln["id"], "color": ln.get("color", "")})
+    if adm:
+        rate = f"{body.adm_value:g}%" if body.adm_mode == "persen" else "nominal"
+        await post_ledger(u, "adm", "in", adm, f"Biaya adm {rate} dari Rp {P:,.0f}".replace(",", "."), nas, ln["id"],
+                          petugas=pet, extra={"loan_id": ln["id"], "pokok": P, "base": base, "rate": rate, "kind": ln["kind"]})
+    if tab:
+        await post_ledger(u, "tabungan_setor", "in", tab, "Potongan tabungan dari pencairan", nas, ln["id"],
+                          petugas=pet, extra={"loan_id": ln["id"]})
+    if ln.get("prev_loan_id"):
+        ts = {"date": t.date().isoformat(), "time": t.strftime("%H:%M:%S"), "ts": t.isoformat()}
+        await db.ledger.update_many({"ws": ws, "ref": ln["prev_loan_id"], "type": "pelunasan_topup"}, {"$set": ts})
+        await db.loans.update_one({"id": ln["prev_loan_id"], "ws": ws}, {"$set": {"lunas_at": t.isoformat()}})
+    await recalc_loan(ws, ln)
+
+
+@api.put("/loans/{lid}")
+async def edit_loan(lid: str, body: LoanInfoIn, u=Depends(need("pinjaman"))):
     ln = await scoped_loan(u, lid)
     name = body.name.strip()
     if not name:
         raise HTTPException(400, "Nama nasabah wajib diisi")
+    await apply_loan_numbers(u, ln, body)
     nas = {"name": name, "nik": body.nik.strip(), "phone": body.phone.strip(), "address": body.address.strip(), "wilayah": body.wilayah.strip()}
     await db.nasabah.update_one({"id": ln["nasabah_id"], "ws": u["ws"]}, {"$set": nas})
     await db.loans.update_many({"nasabah_id": ln["nasabah_id"], "ws": u["ws"]}, {"$set": {
