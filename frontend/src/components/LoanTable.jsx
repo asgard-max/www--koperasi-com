@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { toast } from "sonner";
-import { Eye, Zap, ArrowUpCircle, Trash2, Receipt as ReceiptIcon } from "lucide-react";
+import { Eye, Zap, ArrowUpCircle, Trash2, Pencil, Receipt as ReceiptIcon } from "lucide-react";
+import { LoanEditDialog } from "./LoanEditDialog";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "./ui/dialog";
 import { DataTable, ColorBadge, StatusBadge, MoneyInput, Field, ExportBar } from "./common";
@@ -133,7 +134,8 @@ export const PayoffDialog = ({ loan, onClose, onDone }) => {
 };
 
 export default function LoanTable({ rows, reload, testid = "loans-table", allowTopup = true }) {
-  const { isRoot, can } = useAuth();
+  const { can } = useAuth();
+  const [edit, setEdit] = useState(null);
   const [detail, setDetail] = useState(null);
   const [payoff, setPayoff] = useState(null);
   const [topup, setTopup] = useState(null);
@@ -162,7 +164,8 @@ export default function LoanTable({ rows, reload, testid = "loans-table", allowT
           <Button size="sm" variant="ghost" title="Detail" onClick={() => openDetail(r)} data-testid={`loan-detail-btn-${i}`}><Eye className="h-4 w-4" /></Button>
           {r.status === "aktif" && (can("pinjaman") || can("pembayaran")) && <Button size="sm" variant="ghost" title="Pelunasan Cepat" onClick={() => setPayoff(r)} data-testid={`loan-payoff-btn-${i}`}><Zap className="h-4 w-4 text-amber-600" /></Button>}
           {r.status === "aktif" && allowTopup && can("pinjaman") && <Button size="sm" variant="ghost" title="Top Up" onClick={() => setTopup(r)} data-testid={`loan-topup-btn-${i}`}><ArrowUpCircle className="h-4 w-4 text-blue-600" /></Button>}
-          {isRoot && <Button size="sm" variant="ghost" title="Hapus" onClick={() => setDel(r)} data-testid={`loan-delete-btn-${i}`}><Trash2 className="h-4 w-4 text-red-600" /></Button>}
+          {can("pinjaman") && <Button size="sm" variant="ghost" title="Edit" onClick={() => setEdit(r)} data-testid={`loan-edit-btn-${i}`}><Pencil className="h-4 w-4 text-slate-700" /></Button>}
+          {can("pinjaman") && <Button size="sm" variant="ghost" title="Hapus" onClick={() => setDel(r)} data-testid={`loan-delete-btn-${i}`}><Trash2 className="h-4 w-4 text-red-600" /></Button>}
         </div>
       ),
     },
@@ -186,6 +189,7 @@ export default function LoanTable({ rows, reload, testid = "loans-table", allowT
         </DialogContent>
       </Dialog>
       <ReceiptDialog receipt={receipt} onClose={() => setReceipt(null)} />
+      <LoanEditDialog loan={edit} onClose={() => setEdit(null)} onDone={() => { setEdit(null); reload(); }} />
     </>
   );
 }

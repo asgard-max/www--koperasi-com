@@ -758,12 +758,38 @@ async def get_loan(lid: str, u=Depends(current_user)):
     return ln
 
 
+class LoanInfoIn(BaseModel):
+    name: str
+    nik: str = ""
+    phone: str = ""
+    address: str = ""
+    wilayah: str = ""
+    color: str = ""
+    note: str = ""
+
+
+@api.put("/loans/{lid}/info")
+async def edit_loan_info(lid: str, body: LoanInfoIn, u=Depends(need("pinjaman"))):
+    ln = await scoped_loan(u, lid)
+    name = body.name.strip()
+    if not name:
+        raise HTTPException(400, "Nama nasabah wajib diisi")
+    nas = {"name": name, "nik": body.nik.strip(), "phone": body.phone.strip(), "address": body.address.strip(), "wilayah": body.wilayah.strip()}
+    await db.nasabah.update_one({"id": ln["nasabah_id"], "ws": u["ws"]}, {"$set": nas})
+    await db.loans.update_many({"nasabah_id": ln["nasabah_id"], "ws": u["ws"]}, {"$set": {
+        "nasabah_name": name, "phone": nas["phone"], "wilayah": nas["wilayah"]}})
+    await db.loans.update_one({"id": lid, "ws": u["ws"]}, {"$set": {"color": body.color or ln.get("color", ""), "note": body.note.strip()[:300],
+                                                       "edited_by": u["name"], "edited_at": now().isoformat()}})
+    await db.ledger.update_many({"nasabah_id": ln["nasabah_id"], "ws": u["ws"]}, {"$set": {"nasabah_name": name}})
+    await db.savings_tx.update_many({"nasabah_id": ln["nasabah_id"], "ws": u["ws"]}, {"$set": {"nasabah_name": name}})
+    await db.payments.update_many({"loan_id": {"$in": [x["id"] for x in await find("loans", {"nasabah_id": ln["nasabah_id"], "ws": u["ws"]})]}, "ws": u["ws"]},
+                                  {"$set": {"nasabah_name": name}})
+    return await one("loans", {"id": lid, "ws": u["ws"]})
+
+
 @api.delete("/loans/{lid}")
 async def delete_loan(lid: str, u=Depends(need("pinjaman"))):
-    root_only(u)
-    ln = await one("loans", {"id": lid, "ws": u["ws"]})
-    if not ln:
-        raise HTTPException(404, "Pinjaman tidak ditemukan")
+    ln = await scoped_loan(u, lid)
     if await db.loans.count_documents({"ws": u["ws"], "prev_loan_id": lid}):
         raise HTTPException(400, "Pinjaman ini sudah di-top up, hapus pinjaman top up terlebih dahulu")
     await guard_archived(u["ws"], [lid] + [p["id"] for p in await find("payments", {"ws": u["ws"], "loan_id": lid})])
