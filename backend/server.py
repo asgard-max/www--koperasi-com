@@ -1982,6 +1982,8 @@ async def reset_user(body: ResetUserIn, u=Depends(need("pengaturan"))):
     nas = [x["id"] for x in await find("nasabah", {"ws": ws, "petugas_id": t["id"]}, proj={"id": 1})]
     loans = [x["id"] for x in await find("loans", {"ws": ws, "$or": [{"petugas_id": t["id"]}, {"nasabah_id": {"$in": nas}}]}, proj={"id": 1})]
     q = {"ws": ws, "$or": [{"petugas_id": t["id"]}, {"nasabah_id": {"$in": nas}}, {"loan_id": {"$in": loans}}]}
+    pays = [x["id"] for x in await find("payments", {"ws": ws, "loan_id": {"$in": loans}}, proj={"id": 1})]
+    await db.ledger.delete_many({"ws": ws, "ref": {"$in": loans + pays}})
     out = {}
     for c in DATA_COLS:
         out[c] = (await db[c].delete_many(q)).deleted_count

@@ -23,6 +23,7 @@ export const ResetUserPanel = () => {
   }, [isRoot, user]);
   const sel = users.find((x) => x.id === uid);
   const run = async () => {
+    if (!window.confirm(`Hapus semua data milik ${sel?.name || "pengguna ini"}? Tindakan ini tidak dapat dibatalkan.`)) return;
     setBusy(true);
     try {
       const r = await api.post("/settings/reset-user", { user_id: uid, confirm: conf });

@@ -1,0 +1,33 @@
+{
+  "summary": "Iteration 24 feature: per-user data reset (POST /api/settings/reset-user + ResetUserPanel in Pengaturan). Backend: new test_iter24_reset_user.py 7/7 PASS, run in an isolated TEST_IT24 workspace. Checked: wrong confirm ('hapus') -> 400; unknown user -> 404; main admin targeting a user in another workspace -> 404 (scoped to the workspace); petugas without the pengaturan menu -> 403; non-root petugas with pengaturan targeting another user -> 403; /users/lite for a non-root returns only themselves. Root reset of petugas A deleted all of A's data: nasabah 1, loans 1, payments 1, ledger 7, savings_tx 2, cashbond_periods 1, cashbond_usage 1, storting_manual 1, operasional 1 and login_history. Petugas B's counts, workspace settings, user count and other users' login_history were identical before and after. A's account still logs in and shows saldo 0. Non-root self-reset works. /settings/reset stays root-only (403 for petugas). Main workspace collection counts were unchanged. Frontend: as TEST root, the dropdown is enabled and lists the workspace users. The button stays disabled until a user is picked and the exact text HAPUS is typed (lowercase 'hapus' keeps it disabled), and its label changes to the picked name ('Hapus Data TEST_pet24uiA'). Clicking it shows the toast 'Data TEST_pet24uiA dihapus (16 catatan)' and clears the confirm input; the DB confirmed only A was wiped and B was intact. As petugas B with pengaturan: dropdown disabled, preselected to self, 'Reset Semua' hidden. As main Admin Utama (view only, no click): dropdown enabled with real users and 'Reset Semua' present. No reset was run against real users.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/settings/reset-user", "issue": "Ledger rows are matched by petugas_id/nasabah_id/loan_id, but ledger links loans through 'ref', not 'loan_id'. Ledger rows of a target's loan stamped with another petugas_id and a nasabah not owned by the target (for example a cashbond-source loan using another petugas's cashbond) would be left orphaned. Consider also matching {ref: {$in: loans + payment ids}}."},
+      {"endpoint": "POST /api/settings/reset-user", "issue": "Deleting cashbond_usage rows of the target's loans that sit in ANOTHER petugas's cashbond period changes that other petugas's period saldo (it affects another user's data). This is edge-case and arguably correct, but worth noting."},
+      {"endpoint": "POST /api/settings/reset-user", "issue": "Only the files metadata docs are deleted; the uploaded objects stay in object storage (orphans)."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Pengaturan > Hapus Data per Pengguna", "issues": ["No second confirmation dialog; typing HAPUS is the only safeguard. Admin Utama can pick themselves (ASGARDBARATA) from the list. Consider an AlertDialog naming the user and record impact.", "Uses a native <select> (NSelect), which matches the rest of the app"]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter24_reset_user.py", "/app/backend/tests/ui_seed24.py", "/app/test_reports/pytest/pytest_iter24.xml"],
+  "action_items": [
+    "Optional: also delete ledger rows by ref in [loan ids, payment ids] for completeness",
+    "Optional: add an AlertDialog confirmation before the per-user reset, especially when the target is an admin or the current user"
+  ],
+  "critical_code_review_comments": [
+    "server.py is >2100 lines - split into routers",
+    "reset_user returns no deleted count for login_history; the toast total excludes it (cosmetic)"
+  ],
+  "updated_files": ["/app/backend/tests/test_iter24_reset_user.py", "/app/backend/tests/ui_seed24.py"],
+  "success_rate": {"backend": "100% (7/7)", "frontend": "100%"},
+  "seed_data_creation": "Created isolated TEST_IT24_* and TEST_IT24UI_* workspaces with TEST_ petugas and data; both deleted afterwards (verified 0 remain). No real users touched.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run `pytest tests/test_iter24_reset_user.py -n 0`. UI seed: python tests/ui_seed24.py -> /tmp/it24_ui.json (delete the workspace afterwards via DELETE /api/workspaces/{ws} as main admin). The workspace root logs in with email/password only. Never run reset-user against main workspace users."
+}

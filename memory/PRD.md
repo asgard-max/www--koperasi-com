@@ -155,6 +155,10 @@ Admin Utama (all access, all petugas), Admin / Petugas (menus assigned, see own/
 - Archived transactions (loan, payment, savings, operasional) no longer blocked; reposted rows keep archive_period_id (restamp); confirmed period totals computed live from archived rows
 - Tested iteration_21: backend 27/27, frontend 100%; minor follow-ups fixed (ops petugas change, archived cashbond loan check)
 
+## Iteration 28 (2026-11-18)
+- Pengaturan: "Hapus Data per Pengguna" — pick a user (Admin Utama: any; others: self only), type HAPUS + browser confirm → POST /settings/reset-user deletes only that user's nasabah/loans/payments/ledger/tabungan/cashbond/storting/operasional/login history; account & workspace settings kept
+- Tested iteration_22: 100%; ledger ref matching added after
+
 ## Backlog
 - P1: Cashbond-funded disbursement accounting option (currently reduces kas at disbursement; setoran is info-only)
 - P1: Dashboard card dialog date filter (currently current month)
