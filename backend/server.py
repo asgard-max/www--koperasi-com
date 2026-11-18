@@ -1964,6 +1964,31 @@ async def reset_all(body: ConfirmIn, u=Depends(need("pengaturan"))):
     return {"ok": True}
 
 
+class ResetUserIn(BaseModel):
+    user_id: str
+    confirm: str
+
+
+@api.post("/settings/reset-user")
+async def reset_user(body: ResetUserIn, u=Depends(need("pengaturan"))):
+    if body.confirm != "HAPUS":
+        raise HTTPException(400, "Ketik HAPUS untuk konfirmasi")
+    if not is_root(u) and body.user_id != u["id"]:
+        raise HTTPException(403, "Anda hanya dapat menghapus data milik Anda sendiri")
+    t = await one("users", {"id": body.user_id, "ws": u["ws"]})
+    if not t:
+        raise HTTPException(404, "Pengguna tidak ditemukan")
+    ws = u["ws"]
+    nas = [x["id"] for x in await find("nasabah", {"ws": ws, "petugas_id": t["id"]}, proj={"id": 1})]
+    loans = [x["id"] for x in await find("loans", {"ws": ws, "$or": [{"petugas_id": t["id"]}, {"nasabah_id": {"$in": nas}}]}, proj={"id": 1})]
+    q = {"ws": ws, "$or": [{"petugas_id": t["id"]}, {"nasabah_id": {"$in": nas}}, {"loan_id": {"$in": loans}}]}
+    out = {}
+    for c in DATA_COLS:
+        out[c] = (await db[c].delete_many(q)).deleted_count
+    await db.login_history.delete_many({"ws": ws, "user_id": t["id"]})
+    return {"ok": True, "user": t["name"], "deleted": out}
+
+
 # ---------- workspaces (salinan proyek) ----------
 @api.get("/workspaces")
 async def list_ws(u=Depends(main_root)):

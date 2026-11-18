@@ -7,6 +7,7 @@ import { Switch } from "../components/ui/switch";
 import { PageHeader, Panel, Field, FeeInput } from "../components/common";
 import { api, errMsg, fmtDate, todayStr } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
+import { ResetUserPanel } from "../components/ResetUserPanel";
 
 const resizeImage = (file) =>
   new Promise((res, rej) => {
@@ -147,6 +148,7 @@ export default function Pengaturan() {
           </div>
         </Panel>
       )}
+      <ResetUserPanel />
       {isRoot && (
         <Panel title="Reset Data & Pengaturan" className="border-red-200">
           <div className="flex items-start gap-3 text-sm text-red-700 mb-3"><AlertOctagon className="h-5 w-5 shrink-0" />Menghapus seluruh nasabah, pinjaman, pembayaran, tabungan, modal, cashbond, laporan, riwayat login dan mengembalikan pengaturan ke awal. Akun pengguna tetap ada. Tindakan ini tidak dapat dibatalkan.</div>
