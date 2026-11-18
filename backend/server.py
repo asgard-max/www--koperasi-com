@@ -805,6 +805,15 @@ async def apply_loan_numbers(u, ln, body):
     TXT.set(t)
     if pays and t.date().isoformat() > pays[0]["date"]:
         raise HTTPException(400, "Tanggal pinjaman tidak boleh setelah tanggal pembayaran pertama")
+    if pays and t >= datetime.fromisoformat(pays[0]["ts"]):
+        t = datetime.fromisoformat(pays[0]["ts"]) - timedelta(seconds=1)
+        TXT.set(t)
+    if ln.get("prev_loan_id") and await db.ledger.count_documents({"ws": ws, "ref": ln["prev_loan_id"], "type": "pelunasan_topup", "archived": True}):
+        raise HTTPException(400, "Transaksi sudah diarsipkan di periode cashbond yang dikonfirmasi, tidak bisa diubah/dihapus")
+    if ln.get("source") == "cashbond" and cair > ln.get("cair", 0):
+        sisa_cb = (await staff_balances(ws, ln["petugas_id"]) or [{"saldo": 0}])[0]["saldo"]
+        if cair - ln.get("cair", 0) > sisa_cb:
+            raise HTTPException(400, f"Saldo cashbond tidak cukup (sisa Rp {sisa_cb:,.0f})".replace(",", "."))
     nas = await one("nasabah", {"id": ln["nasabah_id"], "ws": ws})
     old_tx = await find("savings_tx", {"ws": ws, "ref": ln["id"]})
     await db.savings_tx.delete_many({"ws": ws, "ref": ln["id"]})
@@ -842,11 +851,13 @@ async def apply_loan_numbers(u, ln, body):
         ts = {"date": t.date().isoformat(), "time": t.strftime("%H:%M:%S"), "ts": t.isoformat()}
         await db.ledger.update_many({"ws": ws, "ref": ln["prev_loan_id"], "type": "pelunasan_topup"}, {"$set": ts})
         await db.loans.update_one({"id": ln["prev_loan_id"], "ws": ws}, {"$set": {"lunas_at": t.isoformat()}})
+    await db.cashbond_usage.update_many({"ws": ws, "loan_id": ln["id"]}, {"$set": {"amount": cair}})
     await recalc_loan(ws, ln)
 
 
 @api.put("/loans/{lid}")
 async def edit_loan(lid: str, body: LoanInfoIn, u=Depends(need("pinjaman"))):
+    await check_op(u)
     ln = await scoped_loan(u, lid)
     name = body.name.strip()
     if not name:
@@ -867,12 +878,18 @@ async def edit_loan(lid: str, body: LoanInfoIn, u=Depends(need("pinjaman"))):
 
 @api.delete("/loans/{lid}")
 async def delete_loan(lid: str, u=Depends(need("pinjaman"))):
+    await check_op(u)
     ln = await scoped_loan(u, lid)
     if await db.loans.count_documents({"ws": u["ws"], "prev_loan_id": lid}):
         raise HTTPException(400, "Pinjaman ini sudah di-top up, hapus pinjaman top up terlebih dahulu")
     await guard_archived(u["ws"], [lid] + [p["id"] for p in await find("payments", {"ws": u["ws"], "loan_id": lid})])
-    if ln.get("tabungan"):
-        await db.nasabah.update_one({"id": ln["nasabah_id"], "ws": u["ws"]}, {"$inc": {"savings": -ln["tabungan"]}})
+    old_tx = await find("savings_tx", {"ws": u["ws"], "ref": lid})
+    await db.savings_tx.delete_many({"ws": u["ws"], "ref": lid})
+    if await recompute_savings(u["ws"], ln["nasabah_id"]) is None:
+        if old_tx:
+            await db.savings_tx.insert_many([dict(x) for x in old_tx])
+        await recompute_savings(u["ws"], ln["nasabah_id"])
+        raise HTTPException(400, "Potongan tabungan pinjaman ini sudah ditarik, hapus membuat saldo tabungan minus")
     if ln.get("prev_loan_id"):
         prev = await one("loans", {"id": ln["prev_loan_id"], "ws": u["ws"]})
         restored = prev["total_utang"] - ln["sisa_lama"]
@@ -882,7 +899,6 @@ async def delete_loan(lid: str, u=Depends(need("pinjaman"))):
     pay_ids = [p["id"] for p in await find("payments", {"ws": u["ws"], "loan_id": lid})]
     await db.ledger.delete_many({"ws": u["ws"], "ref": {"$in": [lid] + pay_ids}})
     await db.payments.delete_many({"ws": u["ws"], "loan_id": lid})
-    await db.savings_tx.delete_many({"ws": u["ws"], "ref": lid})
     await db.cashbond_usage.delete_many({"ws": u["ws"], "loan_id": lid})
     await db.loans.delete_one({"id": lid, "ws": u["ws"]})
     return {"ok": True}
@@ -1529,7 +1545,7 @@ async def cb_period(pid: str, u=Depends(need("cashbond_petugas"))):
     p = await one("cashbond_periods", {"id": pid, "ws": u["ws"]})
     if not p or (not is_root(u) and p["petugas_id"] != u["id"]):
         raise HTTPException(404, "Periode tidak ditemukan")
-    return await period_detail(u["ws"], p)
+    return await period_detail(u["ws"], await ensure_setoran_ids(u["ws"], p))
 
 
 @api.post("/cashbond/setoran")
@@ -1539,7 +1555,7 @@ async def cb_setoran(body: CashbondIn, u=Depends(need("cashbond_petugas"))):
     p = await resolve_petugas(u, body.petugas_id if is_root(u) else u["id"])
     t = tx_time(body.date)
     per = await open_period(u["ws"], p["id"])
-    entry = {"amount": round(body.amount), "note": body.note, "date": t.date().isoformat(), "time": t.strftime("%H:%M:%S"),
+    entry = {"id": nid(), "amount": round(body.amount), "note": body.note, "date": t.date().isoformat(), "time": t.strftime("%H:%M:%S"),
              "input_by": u["name"]}
     if per:
         await db.cashbond_periods.update_one({"id": per["id"]}, {"$inc": {"modal": entry["amount"]}, "$push": {"setoran": entry}})
@@ -1550,8 +1566,64 @@ async def cb_setoran(body: CashbondIn, u=Depends(need("cashbond_petugas"))):
                "start_date": t.date().isoformat()}
         await db.cashbond_periods.insert_one(dict(per))
     await post_ledger(u, "cashbond_petugas", "in", entry["amount"],
-                      f"Setoran cashbond periode #{per['period_no']} untuk {p['name']}", None, per["id"], petugas=p)
+                      f"Setoran cashbond periode #{per['period_no']} untuk {p['name']}", None, per["id"], petugas=p,
+                      extra={"setoran_id": entry["id"]})
     return {"ok": True, "period_id": per["id"]}
+
+
+async def ensure_setoran_ids(ws, p):
+    if all(e.get("id") for e in p.get("setoran", [])):
+        return p
+    led = await find("ledger", {"ws": ws, "ref": p["id"], "type": "cashbond_petugas"}, [("ts", 1)])
+    for i, e in enumerate(p.get("setoran", [])):
+        if not e.get("id"):
+            e["id"] = nid()
+            if i < len(led) and not led[i].get("setoran_id"):
+                await db.ledger.update_one({"id": led[i]["id"]}, {"$set": {"setoran_id": e["id"]}})
+    await db.cashbond_periods.update_one({"id": p["id"]}, {"$set": {"setoran": p["setoran"]}})
+    return p
+
+
+async def editable_setoran(u, sid):
+    p = await one("cashbond_periods", {"ws": u["ws"], "setoran.id": sid})
+    if not p or (not is_root(u) and p["petugas_id"] != u["id"]):
+        raise HTTPException(404, "Setoran tidak ditemukan")
+    if p["status"] != "open":
+        raise HTTPException(400, "Hanya setoran pada periode berjalan yang bisa diubah/dihapus")
+    return p
+
+
+@api.put("/cashbond/setoran/{sid}")
+async def cb_setoran_edit(sid: str, body: CashbondIn, u=Depends(need("cashbond_petugas"))):
+    if body.amount <= 0:
+        raise HTTPException(400, "Jumlah harus lebih dari 0")
+    p = await editable_setoran(u, sid)
+    t = tx_time(body.date)
+    for e in p["setoran"]:
+        if e["id"] == sid:
+            e.update({"amount": round(body.amount), "note": body.note, "date": t.date().isoformat(), "time": t.strftime("%H:%M:%S"),
+                      "edited_by": u["name"]})
+    modal = sum(e["amount"] for e in p["setoran"])
+    start = min(e["date"] for e in p["setoran"])
+    await db.cashbond_periods.update_one({"id": p["id"]}, {"$set": {"setoran": p["setoran"], "modal": modal, "start_date": start}})
+    await db.ledger.update_one({"ws": u["ws"], "setoran_id": sid}, {"$set": {
+        "amount": round(body.amount), "date": t.date().isoformat(), "time": t.strftime("%H:%M:%S"), "ts": t.isoformat(), "edited_by": u["name"]}})
+    return {"ok": True}
+
+
+@api.delete("/cashbond/setoran/{sid}")
+async def cb_setoran_delete(sid: str, u=Depends(need("cashbond_petugas"))):
+    p = await editable_setoran(u, sid)
+    rest = [e for e in p["setoran"] if e["id"] != sid]
+    await db.ledger.delete_one({"ws": u["ws"], "setoran_id": sid})
+    if not rest and not await db.ledger.count_documents({"ws": u["ws"], "petugas_id": p["petugas_id"], **CUR}):
+        await db.cashbond_periods.delete_one({"id": p["id"]})
+        return {"ok": True, "period_deleted": True}
+    upd = {"setoran": rest, "modal": sum(e["amount"] for e in rest)}
+    if rest:
+        upd["start_date"] = min(e["date"] for e in rest)
+    await db.cashbond_periods.update_one({"id": p["id"]}, {"$set": upd})
+    return {"ok": True, "period_deleted": False}
 
 
 @api.get("/cashbond/mutasi")

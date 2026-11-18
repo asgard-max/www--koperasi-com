@@ -53,7 +53,7 @@ export const LoanEditDialog = ({ loan, onClose, onDone }) => {
     <Dialog open={!!loan} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="bg-white max-w-2xl max-h-[92vh] overflow-y-auto" data-testid="loan-edit-dialog">
         <DialogHeader><DialogTitle>Edit Pinjaman</DialogTitle></DialogHeader>
-        {f && (
+        {f && loan && (
           <div className="grid sm:grid-cols-2 gap-3">
             <Field label="Tanggal Transaksi"><Input type="date" max={todayStr()} value={f.start_date} onChange={set("start_date")} data-testid="loan-edit-date" /></Field>
             <Field label={loan.sisa_lama ? `Pokok Pinjaman (sisa lama ${rp(loan.sisa_lama)})` : "Pokok Pinjaman"}><MoneyInput value={f.pokok} onChange={set("pokok")} testid="loan-edit-pokok" /></Field>

@@ -1,0 +1,41 @@
+{
+  "summary": "Tested loan Edit/Hapus in Pengajuan Pinjaman > Daftar Pinjaman (PUT/DELETE /api/loans/{id}) in isolated TEST_IT21* workspaces (root + petugas A/B/C), both deleted afterwards (200). Backend: 10/10 pytest pass. The edit recomputes total_bunga/total_utang/angsuran/adm/tabungan/cair correctly (1.000.000, 10%, 20x, adm 3%, tab 1% gives 1.100.000 / 55.000 / 30.000 / 10.000 / 960.000). Ledger pencairan/adm/tabungan_setor rows are replaced (3 rows only) and move to the new date. The old date no longer has the rows in /ledger. Payments are kept; sisa_after and loan sisa/status are recalculated (editing total to equal paid gives lunas; editing back gives aktif with lunas_via unset). savings_tx potongan is replaced, not duplicated, and nasabah savings are recomputed. buku-cicilan shows the new date. Validations return 400 and leave the loan unchanged: date after first payment, future date, bad date format, pokok 0, tenor 0, bad frequency, empty name, total < paid. Top up: pokok <= sisa_lama returns 400, a date edit moves the pelunasan_topup ledger date, and deleting a parent that has a top-up child returns 400. Petugas B gets 404 on A's loan for PUT/DELETE. Petugas without the pinjaman menu gets 403. Petugas A can delete own loans (loan, ledger and payments removed; the parent of a deleted top-up goes back to aktif with sisa 360.000). After a cashbond period is confirmed, edit and delete return 400 (archived). UI as petugas: Edit and Hapus buttons show in the row. The edit dialog is prefilled (date, pokok, bunga, tenor, frequency, adm, tab, name) and the live summary is correct. CRITICAL BUG FOUND AND FIXED: the app crashed with a runtime error after every save or close of the edit dialog. After the fix, Escape close works, an invalid date shows the backend error toast and keeps the dialog open, a valid save shows the success toast and refreshes the row, delete works through the confirm dialog, and Laporan Keuangan shows the edited pencairan on the new date with '(diedit)'.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "PUT /api/loans/{id}", "issue": "When the date changes, the loan ts uses the current time of day. If the new date equals the first payment's date, pencairan gets a later ts than the payment, so Laporan Keuangan lists the Angsuran before the Pencairan on the same day (running saldo looks odd). Suggest forcing ts before the first payment's ts when the date is the same day."},
+      {"endpoint": "PUT /api/loans/{id}", "issue": "Cashbond-sourced loans (source=cashbond): the cashbond_usage amount is not updated after the edit, and increasing pokok does not re-check the petugas cashbond saldo the way create_loan_core does, so saldo can go negative."},
+      {"endpoint": "PUT /api/loans/{id}", "issue": "No check_op (operational hours) on edit or delete for petugas, while create/topup enforce it. Confirm whether this is intended."},
+      {"endpoint": "PUT /api/loans/{id} (topup)", "issue": "guard_archived checks only the loan and its payments, not the prev loan's pelunasan_topup ledger row, which gets its date rewritten even if that row is archived."},
+      {"endpoint": "DELETE /api/loans/{id}", "issue": "Savings are adjusted with $inc -tabungan instead of recompute_savings, and there is no negative-balance guard (it could go negative for lunas loans where savings were already withdrawn)."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "LoanEditDialog", "issue": "FIXED BY TESTER: runtime crash 'Cannot read properties of null (reading sisa_lama)' after Simpan Perubahan or closing the dialog. The parent sets edit=null while f is still set, so Summary and the pokok label read loan.sisa_lama on null. Fix: render the form only when `f && loan`.", "selector": "[data-testid='loan-edit-dialog']", "priority": "CRITICAL"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "LoanEditDialog", "issues": ["The api.get('/nasabah') prefill has no catch or loading state. If it fails, the dialog stays empty and Save stays disabled with no feedback."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter21_loan_numbers_edit.py", "/app/backend/tests/ui_seed21.py", "/app/test_reports/pytest/iter21.xml"],
+  "action_items": [
+    "Review the tester fix in LoanEditDialog.jsx ({f && loan && ...}) and keep it",
+    "Make the edited pencairan ts earlier than the first payment ts when on the same date",
+    "Handle cashbond-source loans on edit (update cashbond_usage, re-check saldo)",
+    "Add a catch/loading state for the nasabah prefill fetch in LoanEditDialog",
+    "Update or delete the obsolete tests/test_iter19_loan_edit_delete.py, which targets the removed PUT /loans/{id}/info endpoint"
+  ],
+  "critical_code_review_comments": [
+    "server.py is about 2000 lines; split it into routers (loans, payments, cashbond, reports)",
+    "apply_loan_numbers and create_loan_core duplicate the calculation and ledger-posting logic (>30 lines); extract a shared helper",
+    "edit_loan does many non-transactional writes (savings, loans, ledger). A failure midway leaves the data inconsistent"
+  ],
+  "updated_files": ["/app/frontend/src/components/LoanEditDialog.jsx", "/app/backend/tests/test_iter21_loan_numbers_edit.py", "/app/backend/tests/ui_seed21.py"],
+  "success_rate": {"backend": "100%", "frontend": "100% after the tester fix (crash before the fix)"},
+  "seed_data_creation": "Only isolated TEST_IT21_* / TEST_IT21UI_* workspaces, all deleted. No main-project data touched (the pytest teardown asserts the main loan count is unchanged).",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: cd /app/backend && python -m pytest tests/test_iter21_loan_numbers_edit.py -n0 -v. It creates and deletes its own workspace (KEEP_WS=1 keeps it and writes /tmp/it21_ws.json). For UI: python tests/ui_seed21.py creates a workspace plus petugas test_pet21ui{suf}@test.com / Test@1234 with 2 loans and writes /tmp/it21_ui.json. Delete that workspace afterwards with the main admin. In the loans table, find a row by filtering on the nasabah name, then use [data-testid^=loan-edit-btn-]."
+}

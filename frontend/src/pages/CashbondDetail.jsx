@@ -1,12 +1,13 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
-import { ArrowLeft, CheckCircle2 } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Pencil, Trash2 } from "lucide-react";
 import { Button } from "../components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "../components/ui/dialog";
 import { PageHeader, DataTable, Stat, Panel, ExportBar } from "../components/common";
 import { api, errMsg, rp, fmtDate, fmtTs } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
+import { SetoranEditDialog } from "../components/SetoranEditDialog";
 
 const columns = [
   { key: "_no", label: "No" },
@@ -25,6 +26,7 @@ export default function CashbondDetail() {
   const { isRoot, user } = useAuth();
   const [p, setP] = useState(null);
   const [ask, setAsk] = useState(false);
+  const [sel, setSel] = useState(null);
   const load = useCallback(() => api.get(`/cashbond/periods/${id}`).then((r) => setP(r.data)).catch((e) => toast.error(errMsg(e))), [id]);
   useEffect(() => {
     load();
@@ -66,8 +68,15 @@ export default function CashbondDetail() {
         <DataTable testid="cashbond-setoran-table" rows={p.setoran || []} columns={[
           { key: "_no", label: "No" }, { key: "date", label: "Tanggal", render: (r) => `${fmtDate(r.date)} ${r.time}` },
           { key: "input_by", label: "Input oleh" }, { key: "note", label: "Catatan" }, { key: "amount", label: "Jumlah", money: true },
+          ...(canConfirm ? [{ key: "act", label: "Aksi", render: (r, i) => (
+            <div className="flex gap-1">
+              <Button size="sm" variant="ghost" title="Edit" onClick={() => setSel({ row: r, mode: "edit" })} data-testid={`setoran-edit-btn-${i}`}><Pencil className="h-4 w-4" /></Button>
+              <Button size="sm" variant="ghost" title="Hapus" onClick={() => setSel({ row: r, mode: "delete" })} data-testid={`setoran-delete-btn-${i}`}><Trash2 className="h-4 w-4 text-red-600" /></Button>
+            </div>
+          ) }] : []),
         ]} footer={[{ label: "Total", cells: { amount: p.modal } }]} />
       </Panel>
+      <SetoranEditDialog row={sel?.row} mode={sel?.mode} onClose={() => setSel(null)} onDone={(d) => { setSel(null); if (d?.period_deleted) { nav("/cashbond-petugas"); } else { load(); } }} />
       <Dialog open={ask} onOpenChange={setAsk}>
         <DialogContent className="bg-white max-w-sm">
           <DialogHeader><DialogTitle>Konfirmasi & tutup periode?</DialogTitle></DialogHeader>
