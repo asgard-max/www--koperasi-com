@@ -145,6 +145,11 @@ Admin Utama (all access, all petugas), Admin / Petugas (menus assigned, see own/
 - Storting: Tabungan group gets "Masuk" column (tab_m = daily tabungan_setor ledger: setoran + potongan pinjaman); Tunai = Kasbon + Storting + Adm + Tabungan Masuk − Dropan − Tabungan Keluar
 - Self-tested: curl + screenshot
 
+## Iteration 26 (2026-11-18)
+- Loan edit (PUT /loans/{id}): nominal (pokok, bunga, tenor, frekuensi, adm, tabungan, denda), tanggal transaksi, data nasabah; ledger/savings/payments recalculated; petugas can edit/delete own loans (check_op, archive guard, savings negative guard, cashbond saldo re-check)
+- Cashbond open period: edit/delete setoran (PUT/DELETE /cashbond/setoran/{sid}) by owning petugas or Admin Utama; saldo-negative guard; keeps time if date unchanged; empty period auto-deleted
+- Tested iteration_19 (100%), iteration_20 (backend 93% → saldo guard + time keep fixed after)
+
 ## Backlog
 - P1: Cashbond-funded disbursement accounting option (currently reduces kas at disbursement; setoran is info-only)
 - P1: Dashboard card dialog date filter (currently current month)

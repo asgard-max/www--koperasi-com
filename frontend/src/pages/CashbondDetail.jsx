@@ -67,7 +67,7 @@ export default function CashbondDetail() {
       <Panel title="Riwayat Setoran Cashbond">
         <DataTable testid="cashbond-setoran-table" rows={p.setoran || []} columns={[
           { key: "_no", label: "No" }, { key: "date", label: "Tanggal", render: (r) => `${fmtDate(r.date)} ${r.time}` },
-          { key: "input_by", label: "Input oleh" }, { key: "note", label: "Catatan" }, { key: "amount", label: "Jumlah", money: true },
+          { key: "input_by", label: "Input oleh", render: (r) => <>{r.input_by}{r.edited_by && <div className="text-[10px] text-amber-700">diedit {r.edited_by}</div>}</> }, { key: "note", label: "Catatan" }, { key: "amount", label: "Jumlah", money: true },
           ...(canConfirm ? [{ key: "act", label: "Aksi", render: (r, i) => (
             <div className="flex gap-1">
               <Button size="sm" variant="ghost" title="Edit" onClick={() => setSel({ row: r, mode: "edit" })} data-testid={`setoran-edit-btn-${i}`}><Pencil className="h-4 w-4" /></Button>

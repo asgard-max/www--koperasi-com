@@ -1,0 +1,35 @@
+{
+  "summary": "Tested the new feature for editing and deleting setoran in an open (running) Cashbond Petugas period, on both backend and UI. Also re-ran regression tests for the iteration_19 loan edit/delete fixes. The new file test_iter22_setoran_edit_delete.py has 14 tests: 13 passed and 1 failed. The failure is a probe that found no saldo guard when a setoran is lowered or deleted. The UI flow worked end to end when logged in as a TEST petugas: the Aksi column shows only on the open period, the edit dialog comes prefilled, saving and deleting refresh the totals, and deleting the last setoran with no other mutations navigates back to /cashbond-petugas. All data lived in TEST_ workspaces, which were deleted afterwards. The main workspace period count was checked as unchanged.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "PUT/DELETE /api/cashbond/setoran/{sid}", "issue": "There is no saldo guard. A setoran can be lowered or deleted after cashbond funds were already disbursed through a cashbond-source loan. In the repro, setoran 200k was disbursed as a 150k cashbond loan, then the setoran was edited to 10k, and the petugas saldo became -140,000. Creating and editing cashbond loans does check saldo, so this is inconsistent. Suggestion: reject with 400 when the new saldo would be below 0 (or below period_used)."},
+      {"endpoint": "PUT /api/cashbond/setoran/{sid}", "issue": "Editing an entry always resets its time to the current time of day (tx_time), even when only the amount or note changes. This rewrites the ledger ts and can reorder the setoran after same-day loan or payment rows, so the running saldo shows a temporary negative. Suggestion: keep the original time/ts when the date is unchanged."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "SetoranEditDialog", "issues": ["Uses the browser's native <input type=date> instead of the shadcn calendar. This matches the rest of the app, so it is a low-priority note.", "The edited_by field is not shown anywhere, so the table gives no hint that an entry was edited."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter22_setoran_edit_delete.py", "/app/backend/tests/ui_seed22.py", "/app/test_reports/pytest/pytest_iter22.xml"],
+  "action_items": [
+    "Add a saldo-not-negative guard to cb_setoran_edit and cb_setoran_delete (period_used / staff_balances check).",
+    "Keep the original time/ts on setoran edit when the date is unchanged.",
+    "Update or retire tests/test_iter17_cashbond_main.py. It is stale since the iteration_18 archive semantics (confirm now resets saldo to 0) and petugas setoran rights changed, and 4 of its tests fail as a result. This is not a product regression."
+  ],
+  "critical_code_review_comments": [
+    "cb_setoran_delete: if the period still has other unarchived mutations, the period stays open with setoran=[] and modal=0. The tests confirmed this works, and a new setoran reuses the same period.",
+    "ensure_setoran_ids pairs legacy entries to ledger rows by index (ts order). This holds only if the ledger rows and the setoran array are in the same order; that is fine for normal data.",
+    "cb_setoran, cb_setoran_edit and cb_setoran_delete do not call check_op for petugas (holiday or operational hours), unlike loans and payments. Confirm whether this is intended.",
+    "server.py is 2070+ lines and should be split into modules."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter22_setoran_edit_delete.py", "/app/backend/tests/ui_seed22.py"],
+  "success_rate": {"backend": "93% (13/14 passed; the failure is the missing saldo guard probe). Regression: iter21 and iter18 all pass.", "frontend": "100%"},
+  "seed_data_creation": "Created temporary TEST_IT22_* and TEST_IT22UI_* workspaces with TEST_ petugas and nasabah. Both workspaces were deleted.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: cd /app/backend && python -m pytest tests/test_iter22_setoran_edit_delete.py -n0 -v. It creates and deletes its own workspace and uses pymongo directly only on that workspace to simulate legacy setoran without ids. test_10 is expected to pass once a saldo guard is added. For UI: python tests/ui_seed22.py writes /tmp/it22_ui.json (petugas login, open_pid, confirmed_pid). Delete that workspace with the main admin afterwards."
+}

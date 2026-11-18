@@ -1598,7 +1598,15 @@ async def cb_setoran_edit(sid: str, body: CashbondIn, u=Depends(need("cashbond_p
     if body.amount <= 0:
         raise HTTPException(400, "Jumlah harus lebih dari 0")
     p = await editable_setoran(u, sid)
-    t = tx_time(body.date)
+    old = next(e for e in p["setoran"] if e["id"] == sid)
+    saldo = (await staff_balances(u["ws"], p["petugas_id"]) or [{"saldo": 0}])[0]["saldo"]
+    if saldo + round(body.amount) - old["amount"] < 0:
+        raise HTTPException(400, f"Saldo cashbond akan minus — dana sudah terpakai (saldo sekarang Rp {saldo:,.0f})".replace(",", "."))
+    led = await one("ledger", {"ws": u["ws"], "setoran_id": sid})
+    if (not body.date or body.date == old["date"]) and led:
+        t = datetime.fromisoformat(led["ts"])
+    else:
+        t = tx_time(body.date)
     for e in p["setoran"]:
         if e["id"] == sid:
             e.update({"amount": round(body.amount), "note": body.note, "date": t.date().isoformat(), "time": t.strftime("%H:%M:%S"),
@@ -1614,6 +1622,10 @@ async def cb_setoran_edit(sid: str, body: CashbondIn, u=Depends(need("cashbond_p
 @api.delete("/cashbond/setoran/{sid}")
 async def cb_setoran_delete(sid: str, u=Depends(need("cashbond_petugas"))):
     p = await editable_setoran(u, sid)
+    old = next(e for e in p["setoran"] if e["id"] == sid)
+    saldo = (await staff_balances(u["ws"], p["petugas_id"]) or [{"saldo": 0}])[0]["saldo"]
+    if saldo - old["amount"] < 0:
+        raise HTTPException(400, f"Saldo cashbond akan minus — dana sudah terpakai (saldo sekarang Rp {saldo:,.0f})".replace(",", "."))
     rest = [e for e in p["setoran"] if e["id"] != sid]
     await db.ledger.delete_one({"ws": u["ws"], "setoran_id": sid})
     if not rest and not await db.ledger.count_documents({"ws": u["ws"], "petugas_id": p["petugas_id"], **CUR}):
