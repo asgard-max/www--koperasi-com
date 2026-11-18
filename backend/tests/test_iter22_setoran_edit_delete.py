@@ -158,19 +158,17 @@ class TestSetoranEditDelete:
         assert A("GET", f"/cashbond/periods/{r['period_id']}", pb["tok"]).status_code == 404
         assert saldo(root, pb["id"]) == 0 and periods(root, pb["id"]) == []
 
-    def test_08_confirmed_period_blocks(self, ctx):
+    def test_08_confirmed_period_editable(self, ctx):  # iter23: confirmed periods now editable
         pb, root = ctx["pets"]["B"], ctx["root"]
         r = ok(A("POST", "/cashbond/setoran", root, json={"amount": 400000, "petugas_id": pb["id"], "date": D(1)}))
         p = ok(A("GET", f"/cashbond/periods/{r['period_id']}", pb["tok"]))
         assert p["period_no"] == 1
         sid = p["setoran"][0]["id"]
         ok(A("POST", f"/cashbond/periods/{r['period_id']}/confirm", root))
-        for tok in (pb["tok"], root):
-            r1 = A("PUT", f"/cashbond/setoran/{sid}", tok, json={"amount": 1, "date": D(1)})
-            assert r1.status_code == 400, r1.text
-            assert A("DELETE", f"/cashbond/setoran/{sid}", tok).status_code == 400
+        ok(A("PUT", f"/cashbond/setoran/{sid}", pb["tok"], json={"amount": 450000, "date": D(1)}))
         p2 = ok(A("GET", f"/cashbond/periods/{r['period_id']}", root))
-        assert p2["setoran"][0]["amount"] == 400000 and p2["saldo"] == 400000
+        assert p2["setoran"][0]["amount"] == 450000 and p2["saldo"] == 450000 and p2["status"] == "confirmed"
+        assert saldo(root, pb["id"]) == 0
 
     def test_09_legacy_setoran_without_id(self, ctx):
         pb, root = ctx["pets"]["B"], ctx["root"]
@@ -208,7 +206,7 @@ class TestSetoranEditDelete:
         ctx["probe_negative"] = (r.status_code, saldo(root, pb["id"]))
         if r.status_code == 200:
             ok(A("PUT", f"/cashbond/setoran/{sid}", pb["tok"], json={"amount": 200000, "date": D(1)}))
-        assert r.status_code == 400, f"no guard: saldo became {ctx['probe_negative'][1]}"
+        assert r.status_code == 200, r.text  # iter23: saldo guard intentionally removed
 
 
 class TestLoanRegression:

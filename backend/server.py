@@ -813,7 +813,7 @@ async def apply_loan_numbers(u, ln, body):
     if pays and t >= datetime.fromisoformat(pays[0]["ts"]):
         t = datetime.fromisoformat(pays[0]["ts"]) - timedelta(seconds=1)
         TXT.set(t)
-    if ln.get("source") == "cashbond" and cair > ln.get("cair", 0):
+    if ln.get("source") == "cashbond" and cair > ln.get("cair", 0) and not arch:
         sisa_cb = (await staff_balances(ws, ln["petugas_id"]) or [{"saldo": 0}])[0]["saldo"]
         if cair - ln.get("cair", 0) > sisa_cb:
             raise HTTPException(400, f"Saldo cashbond tidak cukup (sisa Rp {sisa_cb:,.0f})".replace(",", "."))
@@ -1470,10 +1470,11 @@ async def add_ops(body: OpsIn, u=Depends(need("operasional"))):
 
 @api.put("/operasional/{oid}")
 async def edit_ops(oid: str, body: OpsIn, u=Depends(need("operasional"))):
-    await ops_get(u, oid)
+    old_ops = await ops_get(u, oid)
     arch = await guard_archived(u["ws"], [oid])
     doc = await ops_post(u, body, oid)
-    await restamp(u["ws"], oid, ["operasional"], arch)
+    if doc.get("petugas_id") == old_ops.get("petugas_id"):
+        await restamp(u["ws"], oid, ["operasional"], arch)
     await db.operasional.replace_one({"id": oid, "ws": u["ws"]}, dict(doc))
     return doc
 

@@ -1,0 +1,36 @@
+{
+  "summary": "Iteration 23 feature (edit/delete cashbond setoran on open AND confirmed periods, no saldo guard; archived transactions editable/deletable). Backend: new test_iter23_confirmed_period_edit.py (13 tests) + updated test_iter22 (14 tests) -> 27/27 PASS in isolated TEST_ workspaces. Verified: owner petugas & Admin Utama can PUT/DELETE confirmed setoran, other petugas 404; lowering confirmed setoran below used funds -> confirmed period saldo goes negative (-66.000) and archived ledger row keeps archived=True + same archive_period_id; current saldo/dashboard cashbond_saldo unchanged; loan edit/delete, payment edit/delete, savings edit/delete, operasional edit/delete on archived rows all 200 and edited rows stay archived with same archive_period_id; confirmed period live masuk/keluar/saldo recalculated correctly at each step; deleting last setoran of confirmed period keeps period (period_deleted=false); open empty period still auto-deletes; open period lowering below used allowed (saldo -140.000). Frontend (petugas login): confirmed period detail shows Aksi column with setoran-edit-btn-0/setoran-delete-btn-0, no confirm button; edit dialog saves (saldo/modal update, 'diedit' tag shown, toast); delete dialog works and stays on confirmed period page (saldo Rp 0); open period shows confirm button + edit/delete buttons.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "PUT /api/operasional/{oid}", "issue": "If an archived operasional is re-assigned to a different petugas_id (root), restamp() re-archives it under the ORIGINAL petugas's archive_period_id -> row shows in another petugas's confirmed period. Consider only restamping when petugas unchanged, or rejecting petugas change for archived rows."},
+      {"endpoint": "PUT /api/loans/{lid} (source=cashbond, archived)", "issue": "Increasing cair for a loan archived in a confirmed period is validated against CURRENT open-period saldo while the delta actually hits the confirmed period. Inconsistent (not blocking)."},
+      {"endpoint": "cashbond_periods confirmed", "issue": "final_masuk/final_keluar/final_saldo and the cashbond_konfirmasi ledger description ('saldo akhir Rp X') become stale after edits to archived rows; live values are recomputed in period_detail but any consumer of final_* or the konfirmasi row shows old value."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "SetoranEditDialog", "issues": ["Uses native <input type=date> browser picker instead of shadcn Calendar (consistent with rest of app, low priority)"]},
+      {"screen": "CashbondDetail confirmed period", "issues": ["After deleting all setoran, subtitle still shows old 'Mulai' start_date (cosmetic)"]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter23_confirmed_period_edit.py", "/app/backend/tests/test_iter22_setoran_edit_delete.py", "/app/test_reports/pytest/pytest_iter23.xml"],
+  "action_items": [
+    "Optional: handle petugas change on archived operasional edit (restamp under wrong period)",
+    "Optional: refresh final_* fields / konfirmasi description after archived edits, or stop relying on them",
+    "Stale legacy tests: test_iter16_operasional.py uses removed POST /api/staff-modal (404) and test_iter19 test_07_archived_blocks_delete expects old blocking behaviour - update or delete"
+  ],
+  "critical_code_review_comments": [
+    "server.py is 2078 lines - should be split into routers (loans, payments, savings, cashbond, ops)",
+    "guard_archived name is misleading now (it no longer guards, just returns archive_period_id); several callers ignore return value (delete paths) - harmless but dead calls",
+    "cb_setoran_edit allows setting date of confirmed period setoran after confirmed_at (up to today) - possibly undesirable"
+  ],
+  "updated_files": ["/app/backend/tests/test_iter23_confirmed_period_edit.py", "/app/backend/tests/test_iter22_setoran_edit_delete.py"],
+  "success_rate": {"backend": "100% (27/27)", "frontend": "100%"},
+  "seed_data_creation": "Created isolated TEST_IT23_*/TEST_IT22_*/TEST_IT22UI_* workspaces via API; all deleted afterwards (verified none remain). Main workspace cashbond period count unchanged.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run with `pytest -n 0` (pytest.ini adds xdist). Tests create their own workspace via POST /api/workspaces as main admin and delete it in teardown. UI seed: python tests/ui_seed22.py -> /tmp/it22_ui.json (delete workspace afterwards). Petugas login needs only email/password."
+}

@@ -150,6 +150,11 @@ Admin Utama (all access, all petugas), Admin / Petugas (menus assigned, see own/
 - Cashbond open period: edit/delete setoran (PUT/DELETE /cashbond/setoran/{sid}) by owning petugas or Admin Utama; saldo-negative guard; keeps time if date unchanged; empty period auto-deleted
 - Tested iteration_19 (100%), iteration_20 (backend 93% → saldo guard + time keep fixed after)
 
+## Iteration 27 (2026-11-18)
+- Cashbond setoran editable/deletable in open AND confirmed periods by owning petugas/Admin Utama, no saldo guard (may go negative)
+- Archived transactions (loan, payment, savings, operasional) no longer blocked; reposted rows keep archive_period_id (restamp); confirmed period totals computed live from archived rows
+- Tested iteration_21: backend 27/27, frontend 100%; minor follow-ups fixed (ops petugas change, archived cashbond loan check)
+
 ## Backlog
 - P1: Cashbond-funded disbursement accounting option (currently reduces kas at disbursement; setoran is info-only)
 - P1: Dashboard card dialog date filter (currently current month)
