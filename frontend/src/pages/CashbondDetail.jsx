@@ -45,7 +45,8 @@ export default function CashbondDetail() {
 
   if (!p) return <div className="text-slate-500">Memuat...</div>;
   const open = p.status === "open";
-  const canConfirm = open && (isRoot || p.petugas_id === user?.id);
+  const canEdit = isRoot || p.petugas_id === user?.id;
+  const canConfirm = open && canEdit;
   const footer = [{ label: "Total", cells: { masuk: p.masuk, keluar: p.keluar, saldo: p.saldo }, money: true }];
   return (
     <div>
@@ -68,7 +69,7 @@ export default function CashbondDetail() {
         <DataTable testid="cashbond-setoran-table" rows={p.setoran || []} columns={[
           { key: "_no", label: "No" }, { key: "date", label: "Tanggal", render: (r) => `${fmtDate(r.date)} ${r.time}` },
           { key: "input_by", label: "Input oleh", render: (r) => <>{r.input_by}{r.edited_by && <div className="text-[10px] text-amber-700">diedit {r.edited_by}</div>}</> }, { key: "note", label: "Catatan" }, { key: "amount", label: "Jumlah", money: true },
-          ...(canConfirm ? [{ key: "act", label: "Aksi", render: (r, i) => (
+          ...(canEdit ? [{ key: "act", label: "Aksi", render: (r, i) => (
             <div className="flex gap-1">
               <Button size="sm" variant="ghost" title="Edit" onClick={() => setSel({ row: r, mode: "edit" })} data-testid={`setoran-edit-btn-${i}`}><Pencil className="h-4 w-4" /></Button>
               <Button size="sm" variant="ghost" title="Hapus" onClick={() => setSel({ row: r, mode: "delete" })} data-testid={`setoran-delete-btn-${i}`}><Trash2 className="h-4 w-4 text-red-600" /></Button>

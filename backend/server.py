@@ -224,8 +224,13 @@ async def post_ledger(u, type_, direction, amount, desc, nasabah=None, ref=None,
 
 
 async def guard_archived(ws, refs):
-    if await db.ledger.count_documents({"ws": ws, "ref": {"$in": refs}, "archived": True, "type": {"$ne": "cashbond_konfirmasi"}}):
-        raise HTTPException(400, "Transaksi sudah diarsipkan di periode cashbond yang dikonfirmasi, tidak bisa diubah/dihapus")
+    r = await db.ledger.find_one({"ws": ws, "ref": {"$in": refs}, "archived": True, "type": {"$ne": "cashbond_konfirmasi"}}, {"archive_period_id": 1})
+    return r["archive_period_id"] if r else None
+
+
+async def restamp(ws, ref, types, arch):
+    if arch:
+        await db.ledger.update_many({"ws": ws, "ref": ref, "type": {"$in": types}}, {"$set": {"archived": True, "archive_period_id": arch}})
 
 
 def calc_amt(mode, val, base):
@@ -799,7 +804,7 @@ async def apply_loan_numbers(u, ln, body):
     if total < ln["paid_total"]:
         raise HTTPException(400, "Total utang baru lebih kecil dari angsuran yang sudah dibayar")
     pays = await find("payments", {"ws": ws, "loan_id": ln["id"]}, [("ts", 1)])
-    await guard_archived(ws, [ln["id"]] + [p["id"] for p in pays])
+    arch = await guard_archived(ws, [ln["id"]])
     sd = body.start_date or ln["date"]
     t = tx_time(sd) if sd != ln["date"] else datetime.fromisoformat(ln["ts"])
     TXT.set(t)
@@ -808,8 +813,6 @@ async def apply_loan_numbers(u, ln, body):
     if pays and t >= datetime.fromisoformat(pays[0]["ts"]):
         t = datetime.fromisoformat(pays[0]["ts"]) - timedelta(seconds=1)
         TXT.set(t)
-    if ln.get("prev_loan_id") and await db.ledger.count_documents({"ws": ws, "ref": ln["prev_loan_id"], "type": "pelunasan_topup", "archived": True}):
-        raise HTTPException(400, "Transaksi sudah diarsipkan di periode cashbond yang dikonfirmasi, tidak bisa diubah/dihapus")
     if ln.get("source") == "cashbond" and cair > ln.get("cair", 0):
         sisa_cb = (await staff_balances(ws, ln["petugas_id"]) or [{"saldo": 0}])[0]["saldo"]
         if cair - ln.get("cair", 0) > sisa_cb:
@@ -851,6 +854,7 @@ async def apply_loan_numbers(u, ln, body):
         ts = {"date": t.date().isoformat(), "time": t.strftime("%H:%M:%S"), "ts": t.isoformat()}
         await db.ledger.update_many({"ws": ws, "ref": ln["prev_loan_id"], "type": "pelunasan_topup"}, {"$set": ts})
         await db.loans.update_one({"id": ln["prev_loan_id"], "ws": ws}, {"$set": {"lunas_at": t.isoformat()}})
+    await restamp(ws, ln["id"], [label, "adm", "tabungan_setor"], arch)
     await db.cashbond_usage.update_many({"ws": ws, "loan_id": ln["id"]}, {"$set": {"amount": cair}})
     await recalc_loan(ws, ln)
 
@@ -1467,8 +1471,9 @@ async def add_ops(body: OpsIn, u=Depends(need("operasional"))):
 @api.put("/operasional/{oid}")
 async def edit_ops(oid: str, body: OpsIn, u=Depends(need("operasional"))):
     await ops_get(u, oid)
-    await guard_archived(u["ws"], [oid])
+    arch = await guard_archived(u["ws"], [oid])
     doc = await ops_post(u, body, oid)
+    await restamp(u["ws"], oid, ["operasional"], arch)
     await db.operasional.replace_one({"id": oid, "ws": u["ws"]}, dict(doc))
     return doc
 
@@ -1520,8 +1525,6 @@ async def period_detail(ws, p, rows=True):
     p["masuk"] = sum(x["amount"] for x in led if x["direction"] == "in")
     p["keluar"] = sum(x["amount"] for x in led if x["direction"] == "out")
     p["saldo"] = p["masuk"] - p["keluar"]
-    if p["status"] != "open" and "final_saldo" in p:
-        p["masuk"], p["keluar"], p["saldo"] = p["final_masuk"], p["final_keluar"], p["final_saldo"]
     p["used"], p["sisa"] = p["keluar"], p["saldo"]
     p["rows"] = led if rows else []
     return p
@@ -1588,8 +1591,6 @@ async def editable_setoran(u, sid):
     p = await one("cashbond_periods", {"ws": u["ws"], "setoran.id": sid})
     if not p or (not is_root(u) and p["petugas_id"] != u["id"]):
         raise HTTPException(404, "Setoran tidak ditemukan")
-    if p["status"] != "open":
-        raise HTTPException(400, "Hanya setoran pada periode berjalan yang bisa diubah/dihapus")
     return p
 
 
@@ -1599,9 +1600,6 @@ async def cb_setoran_edit(sid: str, body: CashbondIn, u=Depends(need("cashbond_p
         raise HTTPException(400, "Jumlah harus lebih dari 0")
     p = await editable_setoran(u, sid)
     old = next(e for e in p["setoran"] if e["id"] == sid)
-    saldo = (await staff_balances(u["ws"], p["petugas_id"]) or [{"saldo": 0}])[0]["saldo"]
-    if saldo + round(body.amount) - old["amount"] < 0:
-        raise HTTPException(400, f"Saldo cashbond akan minus — dana sudah terpakai (saldo sekarang Rp {saldo:,.0f})".replace(",", "."))
     led = await one("ledger", {"ws": u["ws"], "setoran_id": sid})
     if (not body.date or body.date == old["date"]) and led:
         t = datetime.fromisoformat(led["ts"])
@@ -1622,13 +1620,9 @@ async def cb_setoran_edit(sid: str, body: CashbondIn, u=Depends(need("cashbond_p
 @api.delete("/cashbond/setoran/{sid}")
 async def cb_setoran_delete(sid: str, u=Depends(need("cashbond_petugas"))):
     p = await editable_setoran(u, sid)
-    old = next(e for e in p["setoran"] if e["id"] == sid)
-    saldo = (await staff_balances(u["ws"], p["petugas_id"]) or [{"saldo": 0}])[0]["saldo"]
-    if saldo - old["amount"] < 0:
-        raise HTTPException(400, f"Saldo cashbond akan minus — dana sudah terpakai (saldo sekarang Rp {saldo:,.0f})".replace(",", "."))
     rest = [e for e in p["setoran"] if e["id"] != sid]
     await db.ledger.delete_one({"ws": u["ws"], "setoran_id": sid})
-    if not rest and not await db.ledger.count_documents({"ws": u["ws"], "petugas_id": p["petugas_id"], **CUR}):
+    if p["status"] == "open" and not rest and not await db.ledger.count_documents({"ws": u["ws"], "petugas_id": p["petugas_id"], **CUR}):
         await db.cashbond_periods.delete_one({"id": p["id"]})
         return {"ok": True, "period_deleted": True}
     upd = {"setoran": rest, "modal": sum(e["amount"] for e in rest)}

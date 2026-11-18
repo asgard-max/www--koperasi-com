@@ -29,7 +29,7 @@ export const SetoranEditDialog = ({ row, mode, onClose, onDone }) => {
       <DialogContent className="bg-white max-w-sm" data-testid="setoran-edit-dialog">
         <DialogHeader><DialogTitle>{mode === "delete" ? "Hapus setoran cashbond?" : "Edit Setoran Cashbond"}</DialogTitle></DialogHeader>
         {row && f && (mode === "delete" ? (
-          <p className="text-sm text-slate-600">Setoran {rp(row.amount)} tanggal {row.date} akan dihapus dan saldo cashbond berkurang sebesar nominal tersebut.</p>
+          <p className="text-sm text-slate-600">Setoran {rp(row.amount)} tanggal {row.date} akan dihapus dan saldo periode ini berkurang sebesar nominal tersebut (saldo boleh menjadi minus jika dana sudah terpakai).</p>
         ) : (
           <div className="space-y-3">
             <Field label="Tanggal"><Input type="date" max={todayStr()} value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} data-testid="setoran-edit-date" /></Field>
