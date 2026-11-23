@@ -1,0 +1,23 @@
+{
+  "summary": "Tested cancel of confirmed payments, including LUNAS ones, on the Pembayaran page. Backend: 4/4 new pytest tests pass in an isolated TEST_ workspace. Covered: billing returns LUNAS rows that have a payment in the range; DELETE reopens a loan made LUNAS by angsuran or by pelunasan cepat (status back to aktif, sisa/paid_total restored, lunas_via/lunas_at unset); ledger rows (angsuran + denda) removed; dashboard saldo_kas goes back to its earlier value; the loan can be paid again; a petugas can cancel own scoped payments; another petugas gets 403/404; a holiday gives 403 for petugas; a loan made lunas by top up is hidden from billing and DELETE returns 400. UI: pay-cancel-btn shows on LUNAS rows; the dialog text mentions LUNAS -> AKTIF; 'Tidak' closes the dialog with no change; 'Ya, Batalkan' shows a toast, the row returns to Aktif and the Bayar button is enabled again; kw-cancel-btn works for pelunasan cepat; a petugas login can cancel their own LUNAS payment through the UI.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [{"screen": "Pembayaran billing Aksi column", "issues": ["The cancel (Undo) icon is in a different horizontal position on LUNAS rows than on aktif rows, because the payoff Zap button is missing on LUNAS rows. Minor cosmetic issue."]}]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter25_cancel_lunas.py", "/app/backend/tests/ui_seed25.py", "/app/test_reports/pytest/pytest_iter25.xml"],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "delete_payment/edit_payment call guard_archived() but ignore its return value, so payments in an already confirmed (archived) cashbond period can still be cancelled and their archived ledger rows are deleted. If this is intended (iteration 23 allowed confirmed-period edits), it is OK; otherwise block it or restamp.",
+    "Billing pay-cancel-btn cancels only the latest payment in the selected range (r.payment). Older payments must be cancelled from the Daftar Kwitansi table. This is acceptable, but the tooltip should make it clear.",
+    "test_iter15_payment_edit_delete.py uses POST /api/staff-modal, which now returns 404, so that older regression file is stale. Iteration 25 uses /cashbond/setoran instead.",
+    "server.py is about 2100 lines and should be split into modules."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter25_cancel_lunas.py", "/app/backend/tests/ui_seed25.py"],
+  "success_rate": {"backend": "100%", "frontend": "100%"},
+  "seed_data_creation": "Isolated TEST_IT25 workspaces were created and deleted (pytest teardown + manual DELETE /api/workspaces/ws_050e786320ec). No main-workspace data touched.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Run `pytest tests/test_iter25_cancel_lunas.py -n 0`. UI seed: python tests/ui_seed25.py -> /tmp/it25_ui.json (root + petugas emails, pw Test@1234; loans TEST_UILunas/UIPayoff/UIPartial/UIPetLunas). Delete the ws afterwards via DELETE /api/workspaces/{ws} as main admin. Loans need source=cashbond + /cashbond/setoran funding (staff-modal is gone)."
+}

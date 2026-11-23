@@ -159,6 +159,10 @@ Admin Utama (all access, all petugas), Admin / Petugas (menus assigned, see own/
 - Pengaturan: "Hapus Data per Pengguna" — pick a user (Admin Utama: any; others: self only), type HAPUS + browser confirm → POST /settings/reset-user deletes only that user's nasabah/loans/payments/ledger/tabungan/cashbond/storting/operasional/login history; account & workspace settings kept
 - Tested iteration_22: 100%; ledger ref matching added after
 
+## Iteration 29 (2026-11-18)
+- Pembayaran: cancel button (Undo) on billing rows with payment in range (incl. LUNAS) and on every kwitansi row → DELETE /payments/{id}; LUNAS loan returns to AKTIF, sisa/ledger/cashbond recalculated; top-up-lunas excluded
+- Tested iteration_23: 100%
+
 ## Backlog
 - P1: Cashbond-funded disbursement accounting option (currently reduces kas at disbursement; setoran is info-only)
 - P1: Dashboard card dialog date filter (currently current month)
