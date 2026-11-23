@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
-import { CheckCircle2, Receipt as ReceiptIcon, History, Zap } from "lucide-react";
+import { CheckCircle2, Receipt as ReceiptIcon, History, Zap, Undo2 } from "lucide-react";
+import { CancelPayDialog } from "../components/CancelPayDialog";
 import { DetailDialog, PayoffDialog } from "../components/LoanTable";
 import BulkPayDialog from "../components/BulkPayDialog";
 import { Button } from "../components/ui/button";
@@ -66,6 +67,7 @@ export default function Pembayaran() {
   const [receipt, setReceipt] = useState(null);
   const [mode, setMode] = useState("all");
   const [bulk, setBulk] = useState(false);
+  const [cancel, setCancel] = useState(null);
   const load = useCallback(() => api.get("/billing", { params: { start: range[0], end: range[1], petugas_id: pid || undefined, mode } }).then((r) => { setRows(r.data.rows); setPays(r.data.payments); }), [range, pid, mode]);
   const openDetail = async (r) => setDetail((await api.get(`/loans/${r.id}`)).data);
   useEffect(() => {
@@ -93,6 +95,7 @@ export default function Pembayaran() {
         {r.status === "aktif" && <Button size="sm" variant="ghost" title="Pelunasan Cepat" onClick={() => setPayoff(r)} data-testid={`pay-payoff-btn-${i}`}><Zap className="h-4 w-4 text-amber-600" /></Button>}
         <Button size="sm" variant="ghost" title="Riwayat" onClick={() => openDetail(r)} data-testid={`pay-history-btn-${i}`}><History className="h-4 w-4" /></Button>
         {r.payment && <Button size="sm" variant="ghost" onClick={() => setReceipt(paymentReceipt(r.payment))} data-testid={`pay-receipt-btn-${i}`}><ReceiptIcon className="h-4 w-4" /></Button>}
+        {r.payment && r.lunas_via !== "topup" && <Button size="sm" variant="ghost" title="Batalkan pembayaran terakhir" onClick={() => setCancel(r.payment)} data-testid={`pay-cancel-btn-${i}`}><Undo2 className="h-4 w-4 text-red-600" /></Button>}
       </div>
     ) },
   ];
@@ -109,7 +112,12 @@ export default function Pembayaran() {
     { key: "angsuran_ke", label: "Angsuran Ke", text: (r) => (r.angsuran_ke ? `${r.angsuran_ke} dari ${r.tenor}` : "-"), render: (r) => (r.angsuran_ke ? <b>{r.angsuran_ke} dari {r.tenor}</b> : "-") },
     { key: "amount", label: "Bayar", money: true }, { key: "denda", label: "Denda", money: true }, { key: "sisa_after", label: "Sisa", money: true },
     { key: "petugas_name", label: "Petugas" },
-    { key: "x", label: "", noExport: true, render: (r, i) => <Button size="sm" variant="ghost" onClick={() => setReceipt(paymentReceipt(r))} data-testid={`kw-receipt-btn-${i}`}><ReceiptIcon className="h-4 w-4" /></Button> },
+    { key: "x", label: "", noExport: true, render: (r, i) => (
+      <div className="flex gap-1">
+        <Button size="sm" variant="ghost" onClick={() => setReceipt(paymentReceipt(r))} data-testid={`kw-receipt-btn-${i}`}><ReceiptIcon className="h-4 w-4" /></Button>
+        <Button size="sm" variant="ghost" title="Batalkan" onClick={() => setCancel(r)} data-testid={`kw-cancel-btn-${i}`}><Undo2 className="h-4 w-4 text-red-600" /></Button>
+      </div>
+    ) },
   ];
   const pFooter = [{ label: `Total ${pays.length} kwitansi`, cells: { amount: pays.reduce((s, p) => s + p.amount, 0), denda: pays.reduce((s, p) => s + p.denda, 0) } }];
 
@@ -134,6 +142,7 @@ export default function Pembayaran() {
       {payoff && <PayoffDialog loan={payoff} onClose={() => setPayoff(null)} onDone={(p) => { setPayoff(null); setReceipt(paymentReceipt(p)); load(); }} />}
       <DetailDialog loan={detail} onClose={() => setDetail(null)} onReceipt={setReceipt} />
       <ReceiptDialog receipt={receipt} onClose={() => setReceipt(null)} />
+      <CancelPayDialog pay={cancel} onClose={() => setCancel(null)} onDone={() => { setCancel(null); load(); }} />
     </div>
   );
 }
