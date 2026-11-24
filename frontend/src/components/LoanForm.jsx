@@ -48,7 +48,7 @@ const Preview = ({ c, prev }) => (
 );
 
 const blank = (mode, uid, s = {}) => ({
-  nasabah_id: "", pokok: 0, bunga_pct: 0, tenor: 1, frequency: "harian", adm_mode: s.def_adm_mode || "persen", adm_value: s.def_adm_value || 0,
+  nasabah_id: "", pokok: 0, bunga_pct: s.def_bunga_pct || 0, tenor: 1, frequency: "harian", adm_mode: s.def_adm_mode || "persen", adm_value: s.def_adm_value || 0,
   tab_mode: s.def_tab_mode || "persen", tab_value: s.def_tab_value || 0, denda_per_hari: 0, start_date: todayStr(), color: "", source: mode === "cashbond" ? "cashbond" : "kas",
   cashbond_petugas_id: uid, note: "",
 });

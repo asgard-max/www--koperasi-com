@@ -163,6 +163,10 @@ Admin Utama (all access, all petugas), Admin / Petugas (menus assigned, see own/
 - Pembayaran: cancel button (Undo) on billing rows with payment in range (incl. LUNAS) and on every kwitansi row → DELETE /payments/{id}; LUNAS loan returns to AKTIF, sisa/ledger/cashbond recalculated; top-up-lunas excluded
 - Tested iteration_23: 100%
 
+## Iteration 30 (2026-11-18)
+- Pengaturan > Nilai Standar Biaya Pinjaman: added "Bunga Flat Standar (%)" (def_bunga_pct, 0–100) saved with adm/tabungan defaults; prefilled into Pinjaman Baru form (top up keeps previous loan's bunga)
+- Self-tested: curl save/validate/restore + screenshot
+
 ## Backlog
 - P1: Cashbond-funded disbursement accounting option (currently reduces kas at disbursement; setoran is info-only)
 - P1: Dashboard card dialog date filter (currently current month)

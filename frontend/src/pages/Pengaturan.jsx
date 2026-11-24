@@ -104,14 +104,15 @@ export default function Pengaturan() {
         </div>
       </Panel>
       <Panel title="Nilai Standar Biaya Pinjaman">
-        <p className="text-sm text-slate-500 mb-4">Terisi otomatis di form Pinjaman Baru dan Top Up, dihitung dari pokok pinjaman. Petugas tetap bisa mengubahnya di setiap pengajuan.</p>
+        <p className="text-sm text-slate-500 mb-4">Bunga, biaya administrasi dan potongan tabungan terisi otomatis di form Pinjaman Baru, dihitung dari pokok pinjaman. Petugas tetap bisa mengubahnya di setiap pengajuan.</p>
         <div className="grid sm:grid-cols-2 gap-5">
+          <Field label="Bunga Flat Standar (%)"><Input type="number" step="0.1" min={0} max={100} value={f.def_bunga_pct ?? 0} disabled={dis} onChange={(e) => setF((s) => ({ ...s, def_bunga_pct: e.target.value }))} data-testid="settings-def-bunga" /></Field>
           {[["adm", "Biaya Administrasi"], ["tab", "Potongan Tabungan"]].map(([k, label]) => (
             <FeeInput key={k} label={`${label} Standar`} mode={f[`def_${k}_mode`] || "persen"} value={f[`def_${k}_value`] || 0} disabled={dis} testid={`settings-def-${k}`}
               onMode={(v) => setF((s) => ({ ...s, [`def_${k}_mode`]: v }))} onValue={(v) => setF((s) => ({ ...s, [`def_${k}_value`]: v }))} />
           ))}
         </div>
-        <Button className="mt-4 bg-emerald-700 hover:bg-emerald-800" disabled={dis} data-testid="settings-def-save-btn" onClick={() => save({ def_adm_mode: f.def_adm_mode || "persen", def_adm_value: Number(f.def_adm_value) || 0, def_tab_mode: f.def_tab_mode || "persen", def_tab_value: Number(f.def_tab_value) || 0 })}><Save className="h-4 w-4 mr-1" />Simpan Nilai Standar</Button>
+        <Button className="mt-4 bg-emerald-700 hover:bg-emerald-800" disabled={dis} data-testid="settings-def-save-btn" onClick={() => save({ def_adm_mode: f.def_adm_mode || "persen", def_adm_value: Number(f.def_adm_value) || 0, def_tab_mode: f.def_tab_mode || "persen", def_tab_value: Number(f.def_tab_value) || 0, def_bunga_pct: Number(f.def_bunga_pct) || 0 })}><Save className="h-4 w-4 mr-1" />Simpan Nilai Standar</Button>
       </Panel>
       <Panel title="Jadwal Operasional">
         <p className="text-sm text-slate-500 mb-3">Jika diaktifkan, transaksi (pencairan, pembayaran, tabungan) hanya dapat dilakukan di antara tanggal berikut.</p>

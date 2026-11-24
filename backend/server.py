@@ -42,7 +42,7 @@ TYPE_LABEL = {
 }
 DEFAULT_SETTINGS = {"nama_koperasi": "Koperasi Simpan Pinjam", "alamat": "", "telepon": "", "logo": "",
                     "op_enabled": False, "op_start": "", "op_end": "", "holidays": [], "izin_usaha": "", "kode_pos": "",
-                    "def_adm_mode": "persen", "def_adm_value": 0, "def_tab_mode": "persen", "def_tab_value": 0}
+                    "def_adm_mode": "persen", "def_adm_value": 0, "def_tab_mode": "persen", "def_tab_value": 0, "def_bunga_pct": 0}
 
 app = FastAPI()
 api = APIRouter(prefix="/api")
@@ -395,6 +395,7 @@ class SettingsIn(BaseModel):
     def_adm_value: Optional[float] = None
     def_tab_mode: Optional[str] = None
     def_tab_value: Optional[float] = None
+    def_bunga_pct: Optional[float] = None
 
 
 class WorkspaceIn(BaseModel):
@@ -1933,7 +1934,9 @@ async def write_settings(body: SettingsIn, u=Depends(need("pengaturan"))):
     for m in ("def_adm_mode", "def_tab_mode"):
         if m in upd and upd[m] not in ("persen", "nominal"):
             raise HTTPException(400, "Mode biaya tidak valid")
-    for v in ("def_adm_value", "def_tab_value"):
+    if upd.get("def_bunga_pct", 0) > 100:
+        raise HTTPException(400, "Bunga standar maksimal 100%")
+    for v in ("def_adm_value", "def_tab_value", "def_bunga_pct"):
         if v in upd and upd[v] < 0:
             raise HTTPException(400, "Nilai default tidak boleh negatif")
     if "kode_pos" in upd and not re.fullmatch(r"\d{0,10}", upd["kode_pos"]):
