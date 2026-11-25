@@ -1,10 +1,11 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { ArrowDownCircle, ArrowUpCircle, Receipt as ReceiptIcon, Pencil, Trash2 } from "lucide-react";
+import { ArrowDownCircle, ArrowUpCircle, Receipt as ReceiptIcon, Pencil, Trash2, Search } from "lucide-react";
+import useWilayah from "../lib/useWilayah";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "../components/ui/dialog";
-import { PageHeader, DataTable, Field, MoneyInput, DateRange, Panel, ExportBar } from "../components/common";
+import { PageHeader, DataTable, Field, MoneyInput, DateRange, Panel, ExportBar, NSelect } from "../components/common";
 import ReceiptDialog from "../components/ReceiptDialog";
 import { api, errMsg, rp, fmtDate, monthStartStr, todayStr } from "../lib/api";
 import { savingReceipt } from "../lib/receipt";
@@ -20,6 +21,10 @@ export default function Tabungan() {
   const [receipt, setReceipt] = useState(null);
   const [editTx, setEditTx] = useState(null);
   const [delTx, setDelTx] = useState(null);
+  const [q, setQ] = useState("");
+  const [pet, setPet] = useState("");
+  const [wil, setWil] = useState("");
+  const wilApi = useWilayah();
   const saveEdit = async () => {
     try {
       await api.put(`/savings/tx/${editTx.id}`, { amount: editTx.amount, note: editTx.note || "", date: editTx.date });
@@ -63,7 +68,7 @@ export default function Tabungan() {
 
   const nCols = [
     { key: "_no", label: "No" }, { key: "name", label: "Nasabah", cls: "font-semibold" }, { key: "phone", label: "No. WA" },
-    { key: "petugas_name", label: "Petugas" }, { key: "pinjaman_aktif", label: "Pinj. Aktif", right: true },
+    { key: "petugas_name", label: "Petugas" }, { key: "wilayah", label: "Wilayah" }, { key: "pinjaman_aktif", label: "Pinj. Aktif", right: true },
     { key: "savings", label: "Saldo Tabungan", money: true, cls: "font-bold" },
     { key: "aksi", label: "Aksi", noExport: true, render: (r, i) => (
       <div className="flex gap-1">
@@ -88,20 +93,36 @@ export default function Tabungan() {
       </div>
     ) },
   ];
-  const tSetor = tx.filter((t) => t.type === "setor").reduce((s, t) => s + t.amount, 0);
-  const tTarik = tx.filter((t) => t.type === "tarik").reduce((s, t) => s + t.amount, 0);
+  const byId = useMemo(() => Object.fromEntries(nas.map((n) => [n.id, n])), [nas]);
+  const petList = useMemo(() => [...new Set(nas.map((n) => n.petugas_name).filter(Boolean))].sort(), [nas]);
+  const wilList = useMemo(() => [...new Set([...wilApi, ...nas.map((n) => n.wilayah).filter(Boolean)])].sort(), [wilApi, nas]);
+  const match = useCallback((n, name) => !!n && (!q || (name || "").toLowerCase().includes(q.trim().toLowerCase())) && (!pet || n.petugas_name === pet) && (!wil || n.wilayah === wil), [q, pet, wil]);
+  const nasF = useMemo(() => nas.filter((n) => match(n, n.name)), [nas, match]);
+  const txF = useMemo(() => tx.filter((t) => match(byId[t.nasabah_id], t.nasabah_name)), [tx, byId, match]);
+  const tSetor = txF.filter((t) => t.type === "setor").reduce((s, t) => s + t.amount, 0);
+  const tTarik = txF.filter((t) => t.type === "tarik").reduce((s, t) => s + t.amount, 0);
   const tFooter = [{ label: "Total", cells: { setor: tSetor, tarik: tTarik } }, { label: "Balance (Setor − Tarik)", cells: { balance: tSetor - tTarik } }];
-  const nFooter = [{ label: "Total Tabungan", cells: { savings: nas.reduce((s, n) => s + (n.savings || 0), 0) } }];
+  const nFooter = [{ label: "Total Tabungan", cells: { savings: nasF.reduce((s, n) => s + (n.savings || 0), 0) } }];
 
   return (
     <div>
       <PageHeader title="Tabungan Nasabah" subtitle="Saldo tabungan, setoran, dan penarikan. Penarikan hanya dapat dilakukan setelah seluruh pinjaman nasabah lunas." />
-      <div className="mb-4"><DateRange start={range[0]} end={range[1]} onChange={(a, b) => setRange([a, b])} testid="savings-range" /></div>
-      <Panel title="Saldo Tabungan per Nasabah" className="mb-6" actions={<ExportBar title="Saldo Tabungan Nasabah" columns={nCols} rows={nas} footer={nFooter} testid="savings-export" />}>
-        <DataTable testid="savings-table" columns={nCols} rows={nas} footer={nFooter} />
+      <div className="mb-5 flex flex-wrap items-end gap-4" data-testid="savings-filters">
+        <DateRange start={range[0]} end={range[1]} onChange={(a, b) => setRange([a, b])} testid="savings-range" />
+        <Field label="Nama Nasabah">
+          <div className="relative">
+            <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Input className="pl-9 w-56" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Cari nama nasabah..." data-testid="savings-filter-nasabah" />
+          </div>
+        </Field>
+        <Field label="Wilayah Kerja"><NSelect value={wil} onChange={setWil} testid="savings-filter-wilayah"><option value="">Semua wilayah</option>{wilList.map((w) => <option key={w} value={w}>{w}</option>)}</NSelect></Field>
+        <Field label="Petugas"><NSelect value={pet} onChange={setPet} testid="savings-filter-petugas"><option value="">Semua petugas</option>{petList.map((p) => <option key={p} value={p}>{p}</option>)}</NSelect></Field>
+      </div>
+      <Panel title="Saldo Tabungan per Nasabah" className="mb-6" actions={<ExportBar title="Saldo Tabungan Nasabah" columns={nCols} rows={nasF} footer={nFooter} testid="savings-export" />}>
+        <DataTable testid="savings-table" columns={nCols} rows={nasF} footer={nFooter} />
       </Panel>
-      <Panel title="Riwayat Transaksi Tabungan" actions={<ExportBar title="Transaksi Tabungan" subtitle={`${range[0]} s/d ${range[1]}`} columns={tCols} rows={tx} footer={tFooter} testid="savings-tx-export" />}>
-        <DataTable testid="savings-tx-table" columns={tCols} rows={tx} footer={tFooter} />
+      <Panel title="Riwayat Transaksi Tabungan" actions={<ExportBar title="Transaksi Tabungan" subtitle={`${range[0]} s/d ${range[1]}`} columns={tCols} rows={txF} footer={tFooter} testid="savings-tx-export" />}>
+        <DataTable testid="savings-tx-table" columns={tCols} rows={txF} footer={tFooter} />
       </Panel>
       <Dialog open={!!editTx} onOpenChange={(o) => !o && setEditTx(null)}>
         <DialogContent className="bg-white max-w-sm" data-testid="saving-edit-dialog">

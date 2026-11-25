@@ -167,6 +167,10 @@ Admin Utama (all access, all petugas), Admin / Petugas (menus assigned, see own/
 - Pengaturan > Nilai Standar Biaya Pinjaman: added "Bunga Flat Standar (%)" (def_bunga_pct, 0–100) saved with adm/tabungan defaults; prefilled into Pinjaman Baru form (top up keeps previous loan's bunga)
 - Self-tested: curl save/validate/restore + screenshot
 
+## Iteration 31 (2026-11-25)
+- Tabungan Nasabah: filter Nama Nasabah (search), Wilayah Kerja, Petugas — applied to Saldo per Nasabah & Riwayat Transaksi tables, totals and exports; Wilayah column added
+- Self-tested: screenshot (desktop + mobile), name filter verified
+
 ## Backlog
 - P1: Cashbond-funded disbursement accounting option (currently reduces kas at disbursement; setoran is info-only)
 - P1: Dashboard card dialog date filter (currently current month)
